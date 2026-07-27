@@ -8,7 +8,7 @@ import { getStoredIdentity, storeIdentity } from "@/lib/reconnect-storage";
 import JoinGate from "@/components/room/JoinGate";
 import RoomCodeShare from "@/components/room/RoomCodeShare";
 import LobbyView from "@/components/room/LobbyView";
-import GameStartedPanel from "@/components/room/GameStartedPanel";
+import GameTable from "@/components/game/GameTable";
 import ToastStack, { type Toast } from "@/components/Toasts";
 
 export default function RoomPage() {
@@ -163,17 +163,27 @@ export default function RoomPage() {
         <p className="text-zinc-500">Loading room…</p>
       ) : (
         <>
-          <RoomCodeShare roomCode={roomCode} />
           {lobby.phase === "lobby" ? (
-            <LobbyView
+            <>
+              <RoomCodeShare roomCode={roomCode} />
+              <LobbyView
+                lobby={lobby}
+                mySeat={mySeat}
+                onStart={handleStart}
+                starting={starting}
+                startError={startError}
+              />
+            </>
+          ) : game ? (
+            <GameTable
+              socket={socket}
+              roomCode={roomCode}
               lobby={lobby}
+              game={game}
               mySeat={mySeat}
-              onStart={handleStart}
-              starting={starting}
-              startError={startError}
             />
           ) : (
-            <GameStartedPanel lobby={lobby} game={game} mySeat={mySeat} />
+            <p className="text-zinc-500">Loading game…</p>
           )}
         </>
       )}

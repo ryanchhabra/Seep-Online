@@ -38,6 +38,18 @@ export interface GameActionPayload {
 }
 export type GameActionResponse = { ok: true } | { error: string };
 
+/**
+ * Progresses a game past a round-over or game-over pause: deals the next
+ * round (keeping cumulative scores) when the current round has ended, or
+ * starts an entirely fresh baazi (scores reset to 0) once the previous one
+ * is over. Which of the two happens is decided server-side from the
+ * engine's current status — see RoomManager.continueGame.
+ */
+export interface RoomContinuePayload {
+  roomCode: string;
+}
+export type RoomContinueResponse = { ok: true } | { error: string };
+
 export interface RoomLeavePayload {
   roomCode: string;
 }
@@ -75,6 +87,10 @@ export interface ClientToServerEvents {
   "game:action": (
     payload: GameActionPayload,
     ack?: (response: GameActionResponse) => void,
+  ) => void;
+  "room:continue": (
+    payload: RoomContinuePayload,
+    ack: (response: RoomContinueResponse) => void,
   ) => void;
   "room:leave": (
     payload: RoomLeavePayload,

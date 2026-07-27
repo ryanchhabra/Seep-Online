@@ -274,6 +274,45 @@ export class RoomManager {
     return { room };
   }
 
+  /**
+   * Progresses a game past a pause point: deals the next round of the same
+   * baazi (cumulative scores carry over) when the current round has ended,
+   * or starts a brand-new baazi (scores reset to 0, same seats) once the
+   * previous one is fully over. Host-only, matching startGame.
+   */
+  continueGame(
+    roomCode: string,
+    socketId: string,
+  ): { room: Room } | { error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { error: "Room not found" };
+    }
+    if (room.phase !== "playing" || !room.game) {
+      return { error: "Game has not started" };
+    }
+
+    const host = room.seats[room.hostSeat];
+    if (host.socketId !== socketId) {
+      return { error: "Only the host can continue the game" };
+    }
+
+    if (room.game.status === "round-over") {
+      room.game = dealNewRound(room.game);
+      return { room };
+    }
+
+    if (room.game.status === "game-over") {
+      const playerIds = room.seats.map((s) => s.reconnectToken!);
+      let game: GameState = createGame(room.mode, { playerIds });
+      game = dealNewRound(game);
+      room.game = game;
+      return { room };
+    }
+
+    return { error: "The current round is still in progress" };
+  }
+
   /** Deletes any room that's had zero connected sockets for longer than emptyRoomTimeoutMs. */
   sweepEmptyRooms(): void {
     const now = this.now();

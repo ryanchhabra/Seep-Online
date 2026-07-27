@@ -99,6 +99,16 @@ export function registerRoomHandlers(
       ack?.({ ok: true });
     });
 
+    socket.on("room:continue", (payload, ack) => {
+      const result = roomManager.continueGame(payload.roomCode, socket.id);
+      if ("error" in result) {
+        ack?.({ error: result.error });
+        return;
+      }
+      broadcastGameState(io, result.room);
+      ack?.({ ok: true });
+    });
+
     socket.on("room:leave", (payload, ack) => {
       const location = roomManager.getSocketLocation(socket.id);
       if (!location || location.roomCode !== payload.roomCode) {

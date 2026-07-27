@@ -278,6 +278,87 @@ describe("applyGameAction", () => {
   });
 });
 
+describe("continueGame", () => {
+  it("rejects continuing before the game has started", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice");
+
+    expect(manager.continueGame(roomCode, "socket-a")).toEqual({
+      error: "Game has not started",
+    });
+  });
+
+  it("rejects continuing from a non-host socket", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+    manager.startGame(roomCode, "socket-a");
+
+    expect(manager.continueGame(roomCode, "socket-b")).toEqual({
+      error: "Only the host can continue the game",
+    });
+  });
+
+  it("rejects continuing while the current round is still in progress", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+    manager.startGame(roomCode, "socket-a");
+
+    expect(manager.continueGame(roomCode, "socket-a")).toEqual({
+      error: "The current round is still in progress",
+    });
+  });
+
+  it("deals the next round and keeps cumulative scores when the round is over", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+    manager.startGame(roomCode, "socket-a");
+
+    const room = manager.getRoom(roomCode)!;
+    room.game = {
+      ...room.game!,
+      status: "round-over",
+      scores: { 0: 40, 1: 20 },
+    };
+
+    const result = manager.continueGame(roomCode, "socket-a");
+    if ("error" in result) throw new Error(result.error);
+    expect(result.room.game?.status).toBe("playing");
+    expect(result.room.game?.scores).toEqual({ 0: 40, 1: 20 });
+    result.room.game?.seats.forEach((seat) =>
+      expect(seat.hand).toHaveLength(4),
+    );
+  });
+
+  it("starts a fresh baazi with reset scores once the previous one is over", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+    manager.startGame(roomCode, "socket-a");
+
+    const room = manager.getRoom(roomCode)!;
+    room.game = {
+      ...room.game!,
+      status: "game-over",
+      scores: { 0: 105, 1: 20 },
+      winner: 0,
+    };
+
+    const result = manager.continueGame(roomCode, "socket-a");
+    if ("error" in result) throw new Error(result.error);
+    expect(result.room.game?.status).toBe("playing");
+    expect(result.room.game?.scores).toEqual({ 0: 0, 1: 0 });
+    expect(result.room.game?.winner).toBeNull();
+  });
+});
+
 describe("sweepEmptyRooms (garbage collection)", () => {
   it("deletes a room once it's been empty longer than the configured timeout", () => {
     let now = 0;
