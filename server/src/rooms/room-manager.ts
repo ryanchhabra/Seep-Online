@@ -1,0 +1,312 @@
+import { randomUUID } from "node:crypto";
+import type { GameState, PlayAction } from "@seep/shared";
+import { applyAction, createGame, dealNewRound } from "../engine";
+import { generateRoomCode } from "./room-code";
+import type { Room, RoomSeat } from "./types";
+
+const MAX_DISPLAY_NAME_LENGTH = 30;
+const DEFAULT_EMPTY_ROOM_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_SWEEP_INTERVAL_MS = 60 * 1000;
+
+export interface RoomManagerOptions {
+  /** How long a room may sit with zero connected sockets before it's garbage collected. */
+  emptyRoomTimeoutMs?: number;
+  /** How often the GC sweep runs. Pass 0 to disable the interval entirely (tests call sweepEmptyRooms manually instead). */
+  sweepIntervalMs?: number;
+  /** Injectable clock so GC behavior is testable without real waits. */
+  now?: () => number;
+}
+
+export interface JoinResult {
+  room: Room;
+  seat: number;
+  reconnectToken: string;
+  reconnected: boolean;
+}
+
+/**
+ * In-memory, per-process room registry. There is no persistence layer by
+ * design (see root README) — restarting the server drops every room.
+ */
+export class RoomManager {
+  private rooms = new Map<string, Room>();
+  private socketIndex = new Map<string, { roomCode: string; seat: number }>();
+  private readonly emptyRoomTimeoutMs: number;
+  private readonly now: () => number;
+  private sweepInterval: ReturnType<typeof setInterval> | null = null;
+
+  constructor(options: RoomManagerOptions = {}) {
+    this.emptyRoomTimeoutMs =
+      options.emptyRoomTimeoutMs ?? DEFAULT_EMPTY_ROOM_TIMEOUT_MS;
+    this.now = options.now ?? Date.now;
+
+    const sweepIntervalMs =
+      options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS;
+    if (sweepIntervalMs > 0) {
+      this.sweepInterval = setInterval(
+        () => this.sweepEmptyRooms(),
+        sweepIntervalMs,
+      );
+      this.sweepInterval.unref?.();
+    }
+  }
+
+  /** Stops the GC interval. Call on server shutdown and in test teardown. */
+  dispose(): void {
+    if (this.sweepInterval) {
+      clearInterval(this.sweepInterval);
+      this.sweepInterval = null;
+    }
+  }
+
+  createRoom(
+    hostSocketId: string,
+    mode: 2 | 4,
+  ): { roomCode: string; room: Room } {
+    let roomCode = generateRoomCode();
+    while (this.rooms.has(roomCode)) {
+      roomCode = generateRoomCode();
+    }
+
+    const seats: RoomSeat[] = Array.from({ length: mode }, (_, seat) => ({
+      seat,
+      socketId: null,
+      displayName: null,
+      reconnectToken: null,
+      connected: false,
+    }));
+
+    // hostSocketId isn't stored anywhere: by convention seat 0 is the host
+    // seat, and in the intended client flow (room:create immediately
+    // followed by that same socket calling room:join) whoever creates the
+    // room is also the first to join it, landing them in seat 0.
+
+    const room: Room = {
+      roomCode,
+      mode,
+      hostSeat: 0,
+      seats,
+      phase: "lobby",
+      game: null,
+      createdAt: this.now(),
+      emptySince: this.now(),
+    };
+
+    this.rooms.set(roomCode, room);
+    return { roomCode, room };
+  }
+
+  getRoom(roomCode: string): Room | undefined {
+    return this.rooms.get(roomCode);
+  }
+
+  getSocketLocation(
+    socketId: string,
+  ): { roomCode: string; seat: number } | undefined {
+    return this.socketIndex.get(socketId);
+  }
+
+  joinRoom(
+    roomCode: string,
+    socketId: string,
+    displayName: string,
+    reconnectToken?: string,
+  ): JoinResult | { error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { error: "Room not found" };
+    }
+
+    const trimmedName = displayName.trim();
+    if (trimmedName.length === 0) {
+      return { error: "Display name is required" };
+    }
+    if (trimmedName.length > MAX_DISPLAY_NAME_LENGTH) {
+      return {
+        error: `Display name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer`,
+      };
+    }
+
+    // Reconnection: a seat with a matching token gets rebound to this
+    // (possibly new) socket regardless of the room's current phase — this
+    // is what lets a player rejoin mid-game after a refresh or dropped
+    // connection.
+    if (reconnectToken) {
+      const existingSeat = room.seats.find(
+        (s) => s.reconnectToken === reconnectToken,
+      );
+      if (existingSeat) {
+        existingSeat.displayName = trimmedName;
+        this.bindSeatToSocket(room, existingSeat, socketId);
+        return {
+          room,
+          seat: existingSeat.seat,
+          reconnectToken: existingSeat.reconnectToken!,
+          reconnected: true,
+        };
+      }
+    }
+
+    if (room.phase !== "lobby") {
+      return { error: "This room's game has already started" };
+    }
+
+    const openSeat = room.seats.find((s) => s.displayName === null);
+    if (!openSeat) {
+      return { error: "Room is full" };
+    }
+
+    const token = randomUUID();
+    openSeat.displayName = trimmedName;
+    openSeat.reconnectToken = token;
+    this.bindSeatToSocket(room, openSeat, socketId);
+
+    return {
+      room,
+      seat: openSeat.seat,
+      reconnectToken: token,
+      reconnected: false,
+    };
+  }
+
+  /** Explicit "leave" (unlike a disconnect) fully vacates the seat so someone else can claim it. */
+  leaveRoom(
+    socketId: string,
+  ): { room: Room; seat: number } | { error: string } {
+    const location = this.socketIndex.get(socketId);
+    if (!location) {
+      return { error: "You are not currently in a room" };
+    }
+    const room = this.rooms.get(location.roomCode);
+    if (!room) {
+      this.socketIndex.delete(socketId);
+      return { error: "Room not found" };
+    }
+
+    const seat = room.seats[location.seat];
+    seat.socketId = null;
+    seat.connected = false;
+    seat.displayName = null;
+    seat.reconnectToken = null;
+    this.socketIndex.delete(socketId);
+    this.updateEmptySince(room);
+
+    return { room, seat: location.seat };
+  }
+
+  /** Network drop (unlike leaveRoom) keeps the seat reserved so a matching reconnectToken can rebind it later. */
+  handleDisconnect(socketId: string): { room: Room; seat: number } | null {
+    const location = this.socketIndex.get(socketId);
+    if (!location) {
+      return null;
+    }
+    const room = this.rooms.get(location.roomCode);
+    this.socketIndex.delete(socketId);
+    if (!room) {
+      return null;
+    }
+
+    const seat = room.seats[location.seat];
+    if (seat.socketId === socketId) {
+      seat.socketId = null;
+      seat.connected = false;
+    }
+    this.updateEmptySince(room);
+
+    return { room, seat: location.seat };
+  }
+
+  startGame(
+    roomCode: string,
+    socketId: string,
+  ): { room: Room } | { error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { error: "Room not found" };
+    }
+    if (room.phase !== "lobby") {
+      return { error: "Game has already started" };
+    }
+
+    const host = room.seats[room.hostSeat];
+    if (host.socketId !== socketId) {
+      return { error: "Only the host can start the game" };
+    }
+
+    if (room.seats.some((s) => s.displayName === null)) {
+      return { error: "All seats must be filled before starting" };
+    }
+
+    const playerIds = room.seats.map((s) => s.reconnectToken!);
+    let game: GameState = createGame(room.mode, { playerIds });
+    game = dealNewRound(game);
+
+    room.phase = "playing";
+    room.game = game;
+
+    return { room };
+  }
+
+  applyGameAction(
+    roomCode: string,
+    socketId: string,
+    action: PlayAction,
+  ): { room: Room } | { error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { error: "Room not found" };
+    }
+    if (room.phase !== "playing" || !room.game) {
+      return { error: "Game has not started" };
+    }
+
+    const seat = room.seats.find((s) => s.socketId === socketId);
+    if (!seat) {
+      return { error: "You are not seated in this room" };
+    }
+
+    const result = applyAction(room.game, seat.reconnectToken!, action);
+    if ("error" in result) {
+      return { error: result.error };
+    }
+
+    room.game = result;
+    return { room };
+  }
+
+  /** Deletes any room that's had zero connected sockets for longer than emptyRoomTimeoutMs. */
+  sweepEmptyRooms(): void {
+    const now = this.now();
+    for (const [code, room] of this.rooms) {
+      if (
+        room.emptySince !== null &&
+        now - room.emptySince > this.emptyRoomTimeoutMs
+      ) {
+        this.rooms.delete(code);
+        for (const seat of room.seats) {
+          if (seat.socketId) this.socketIndex.delete(seat.socketId);
+        }
+      }
+    }
+  }
+
+  private bindSeatToSocket(room: Room, seat: RoomSeat, socketId: string): void {
+    // A stale previous socket for this seat (e.g. a tab that never fired
+    // "disconnect") loses its index entry so it can't shadow the new one.
+    if (seat.socketId && seat.socketId !== socketId) {
+      this.socketIndex.delete(seat.socketId);
+    }
+    seat.socketId = socketId;
+    seat.connected = true;
+    room.emptySince = null;
+    this.socketIndex.set(socketId, {
+      roomCode: room.roomCode,
+      seat: seat.seat,
+    });
+  }
+
+  private updateEmptySince(room: Room): void {
+    const anyConnected = room.seats.some((s) => s.connected);
+    room.emptySince = anyConnected ? null : this.now();
+  }
+}

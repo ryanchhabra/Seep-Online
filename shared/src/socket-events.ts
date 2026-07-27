@@ -1,16 +1,87 @@
 /**
  * Typed Socket.io event contracts shared between /client and /server.
- *
- * This file only defines the connection-check event needed for the initial
- * scaffold. Room/game events (room:create, room:join, game:action, etc.) are
- * added in a later step once the room manager and game engine exist.
  */
+
+import type { PlayAction } from "./game-types";
+import type { ClientGameState } from "./client-game-state";
+import type { LobbyState } from "./room-types";
+
+export interface RoomCreatePayload {
+  mode: 2 | 4;
+}
+export type RoomCreateResponse = { roomCode: string } | { error: string };
+
+export interface RoomJoinPayload {
+  roomCode: string;
+  displayName: string;
+  /** Previously-issued token from localStorage, if rejoining an existing seat. Omit for a brand-new join. */
+  reconnectToken?: string;
+}
+export type RoomJoinResponse =
+  | {
+      seat: number;
+      roomCode: string;
+      /** Persist this in localStorage keyed by roomCode; send it back on room:join to reclaim this seat later. */
+      reconnectToken: string;
+      reconnected: boolean;
+    }
+  | { error: string };
+
+export interface RoomStartPayload {
+  roomCode: string;
+}
+export type RoomStartResponse = { ok: true } | { error: string };
+
+export interface GameActionPayload {
+  roomCode: string;
+  action: PlayAction;
+}
+export type GameActionResponse = { ok: true } | { error: string };
+
+export interface RoomLeavePayload {
+  roomCode: string;
+}
+export type RoomLeaveResponse = { ok: true } | { error: string };
+
+export interface GameErrorPayload {
+  message: string;
+}
+
+export interface PlayerConnectionPayload {
+  seat: number;
+}
 
 export interface ServerToClientEvents {
   "server:hello": (payload: { message: string }) => void;
+  "room:state": (payload: LobbyState) => void;
+  "game:state": (payload: ClientGameState) => void;
+  "game:error": (payload: GameErrorPayload) => void;
+  "player:disconnected": (payload: PlayerConnectionPayload) => void;
+  "player:reconnected": (payload: PlayerConnectionPayload) => void;
 }
 
-export type ClientToServerEvents = Record<string, never>;
+export interface ClientToServerEvents {
+  "room:create": (
+    payload: RoomCreatePayload,
+    ack: (response: RoomCreateResponse) => void,
+  ) => void;
+  "room:join": (
+    payload: RoomJoinPayload,
+    ack: (response: RoomJoinResponse) => void,
+  ) => void;
+  "room:start": (
+    payload: RoomStartPayload,
+    ack: (response: RoomStartResponse) => void,
+  ) => void;
+  "game:action": (
+    payload: GameActionPayload,
+    ack?: (response: GameActionResponse) => void,
+  ) => void;
+  "room:leave": (
+    payload: RoomLeavePayload,
+    ack: (response: RoomLeaveResponse) => void,
+  ) => void;
+}
 
 export type InterServerEvents = Record<string, never>;
 

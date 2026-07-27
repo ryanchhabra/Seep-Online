@@ -8,6 +8,8 @@ import type {
   ServerToClientEvents,
   SocketData,
 } from "@seep/shared";
+import { RoomManager } from "./rooms/room-manager";
+import { registerRoomHandlers } from "./socket-handlers";
 
 const PORT = Number(process.env.PORT) || 4000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:3000";
@@ -29,15 +31,8 @@ const io = new Server<
   cors: { origin: CLIENT_ORIGIN },
 });
 
-io.on("connection", (socket) => {
-  console.log(`[server] client connected: ${socket.id}`);
-
-  socket.emit("server:hello", { message: "connected" });
-
-  socket.on("disconnect", () => {
-    console.log(`[server] client disconnected: ${socket.id}`);
-  });
-});
+const roomManager = new RoomManager();
+registerRoomHandlers(io, roomManager);
 
 httpServer.listen(PORT, () => {
   console.log(
