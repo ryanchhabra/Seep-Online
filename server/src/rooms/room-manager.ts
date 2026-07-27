@@ -191,6 +191,17 @@ export class RoomManager {
     this.socketIndex.delete(socketId);
     this.updateEmptySince(room);
 
+    // If the host just left for good, hand the role to the next occupied
+    // seat so the room isn't stuck with a host who can never start/continue
+    // the game again. A mere disconnect (handleDisconnect) does NOT do
+    // this — the original host keeps their role through a reconnect.
+    if (location.seat === room.hostSeat) {
+      const nextHost = room.seats.find((s) => s.displayName !== null);
+      if (nextHost) {
+        room.hostSeat = nextHost.seat;
+      }
+    }
+
     return { room, seat: location.seat };
   }
 

@@ -160,6 +160,38 @@ describe("leaveRoom", () => {
       error: "You are not currently in a room",
     });
   });
+
+  it("promotes the next occupied seat to host when the host leaves", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice"); // seat 0, host
+    manager.joinRoom(roomCode, "socket-b", "Bob"); // seat 1
+
+    const left = manager.leaveRoom("socket-a");
+    if ("error" in left) throw new Error(left.error);
+
+    expect(manager.getRoom(roomCode)?.hostSeat).toBe(1);
+
+    // Someone new takes the now-empty seat 0; Bob (the promoted host) is
+    // the only one who can start the game.
+    manager.joinRoom(roomCode, "socket-c", "Carol");
+    expect(manager.startGame(roomCode, "socket-c")).toEqual({
+      error: "Only the host can start the game",
+    });
+    const started = manager.startGame(roomCode, "socket-b");
+    expect("error" in started).toBe(false);
+  });
+
+  it("leaves hostSeat unchanged when a non-host seat leaves", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "socket-a", "Alice"); // seat 0, host
+    manager.joinRoom(roomCode, "socket-b", "Bob"); // seat 1
+
+    manager.leaveRoom("socket-b");
+
+    expect(manager.getRoom(roomCode)?.hostSeat).toBe(0);
+  });
 });
 
 describe("startGame", () => {

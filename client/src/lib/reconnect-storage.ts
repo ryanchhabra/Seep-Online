@@ -42,3 +42,8 @@ export function storeIdentity(
     JSON.stringify(identity),
   );
 }
+
+export function clearIdentity(roomCode: string): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(STORAGE_PREFIX + roomCode);
+}

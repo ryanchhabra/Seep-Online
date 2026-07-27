@@ -63,12 +63,27 @@ export interface PlayerConnectionPayload {
   seat: number;
 }
 
+/** Client -> server: send a chat message scoped to the room the sender is currently seated in. */
+export interface ChatSendPayload {
+  roomCode: string;
+  text: string;
+}
+
+/** Server -> client: broadcast of a chat message to every socket in the room, including the sender (for consistent ordering). */
+export interface ChatMessagePayload {
+  seat: number;
+  displayName: string;
+  text: string;
+  sentAt: number;
+}
+
 export interface ServerToClientEvents {
   "room:state": (payload: LobbyState) => void;
   "game:state": (payload: ClientGameState) => void;
   "game:error": (payload: GameErrorPayload) => void;
   "player:disconnected": (payload: PlayerConnectionPayload) => void;
   "player:reconnected": (payload: PlayerConnectionPayload) => void;
+  "chat:message": (payload: ChatMessagePayload) => void;
 }
 
 export interface ClientToServerEvents {
@@ -96,6 +111,7 @@ export interface ClientToServerEvents {
     payload: RoomLeavePayload,
     ack: (response: RoomLeaveResponse) => void,
   ) => void;
+  "chat:message": (payload: ChatSendPayload) => void;
 }
 
 export type InterServerEvents = Record<string, never>;

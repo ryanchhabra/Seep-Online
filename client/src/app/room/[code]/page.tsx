@@ -1,19 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import type { ClientGameState, LobbyState } from "@seep/shared";
 import { useSocket } from "@/hooks/useSocket";
-import { getStoredIdentity, storeIdentity } from "@/lib/reconnect-storage";
+import {
+  clearIdentity,
+  getStoredIdentity,
+  storeIdentity,
+} from "@/lib/reconnect-storage";
 import JoinGate from "@/components/room/JoinGate";
+import HowToPlay from "@/components/room/HowToPlay";
 import RoomCodeShare from "@/components/room/RoomCodeShare";
 import LobbyView from "@/components/room/LobbyView";
+import ChatPanel from "@/components/room/ChatPanel";
 import GameTable from "@/components/game/GameTable";
 import ToastStack, { type Toast } from "@/components/Toasts";
 
 export default function RoomPage() {
   const params = useParams<{ code: string }>();
   const roomCode = (params.code ?? "").toUpperCase();
+  const router = useRouter();
   const { socket, connected } = useSocket();
 
   const [mySeat, setMySeat] = useState<number | null>(null);
@@ -147,6 +154,16 @@ export default function RoomPage() {
     });
   }
 
+  function handleLeave() {
+    socket.emit("room:leave", { roomCode }, () => {
+      // Navigate regardless of the ack outcome — even if the server call
+      // fails (e.g. we were already disconnected), there's nothing useful
+      // left to do in this room from the client's perspective.
+      clearIdentity(roomCode);
+      router.push("/");
+    });
+  }
+
   return (
     <div className="flex flex-1 flex-col items-center gap-8 bg-zinc-50 px-6 py-12 dark:bg-black">
       {!connected ? (
@@ -163,6 +180,16 @@ export default function RoomPage() {
         <p className="text-zinc-500">Loading room…</p>
       ) : (
         <>
+          <div className="flex w-full max-w-4xl items-center justify-between">
+            <button
+              type="button"
+              onClick={handleLeave}
+              className="text-sm text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
+            >
+              ← Leave room
+            </button>
+            <HowToPlay />
+          </div>
           {lobby.phase === "lobby" ? (
             <>
               <RoomCodeShare roomCode={roomCode} />
@@ -185,6 +212,7 @@ export default function RoomPage() {
           ) : (
             <p className="text-zinc-500">Loading game…</p>
           )}
+          <ChatPanel socket={socket} roomCode={roomCode} mySeat={mySeat} />
         </>
       )}
       <ToastStack toasts={toasts} />

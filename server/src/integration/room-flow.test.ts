@@ -148,4 +148,41 @@ describe("room + game socket flow (integration)", () => {
     alice.close();
     bob.close();
   });
+
+  it("broadcasts chat messages to everyone in the room, including the sender", async () => {
+    const alice = connect();
+    const bob = connect();
+
+    await Promise.all([
+      waitForEvent(alice, "connect"),
+      waitForEvent(bob, "connect"),
+    ]);
+
+    const created = await emitWithAck(alice, "room:create", { mode: 2 });
+    const roomCode = created.roomCode as string;
+    await emitWithAck(alice, "room:join", { roomCode, displayName: "Alice" });
+    await emitWithAck(bob, "room:join", { roomCode, displayName: "Bob" });
+
+    const aliceReceivesP = waitForEvent(alice, "chat:message");
+    const bobReceivesP = waitForEvent(bob, "chat:message");
+
+    alice.emit("chat:message", { roomCode, text: "  hi bob  " });
+
+    const [aliceReceived, bobReceived] = await Promise.all([
+      aliceReceivesP,
+      bobReceivesP,
+    ]);
+
+    // Trimmed, and broadcast back to the sender too (for consistent ordering).
+    expect(aliceReceived).toEqual({
+      seat: 0,
+      displayName: "Alice",
+      text: "hi bob",
+      sentAt: expect.any(Number),
+    });
+    expect(bobReceived).toEqual(aliceReceived);
+
+    alice.close();
+    bob.close();
+  });
 });

@@ -9,6 +9,8 @@ import { RoomManager } from "./rooms/room-manager";
 import { toClientGameState, toLobbyState } from "./rooms/redact";
 import type { Room } from "./rooms/types";
 
+const MAX_CHAT_MESSAGE_LENGTH = 500;
+
 type AppServer = Server<
   ClientToServerEvents,
   ServerToClientEvents,
@@ -124,6 +126,25 @@ export function registerRoomHandlers(
       socket.leave(payload.roomCode);
       broadcastRoomState(io, result.room);
       ack?.({ ok: true });
+    });
+
+    socket.on("chat:message", (payload) => {
+      const location = roomManager.getSocketLocation(socket.id);
+      if (!location || location.roomCode !== payload.roomCode) return;
+
+      const room = roomManager.getRoom(location.roomCode);
+      if (!room) return;
+
+      const text = payload.text.trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+      if (!text) return;
+
+      const seat = room.seats[location.seat];
+      io.to(room.roomCode).emit("chat:message", {
+        seat: location.seat,
+        displayName: seat.displayName ?? `Seat ${location.seat + 1}`,
+        text,
+        sentAt: Date.now(),
+      });
     });
 
     socket.on("disconnect", () => {
