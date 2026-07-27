@@ -34,7 +34,6 @@ export function registerRoomHandlers(
 ): void {
   io.on("connection", (socket: AppSocket) => {
     console.log(`[server] client connected: ${socket.id}`);
-    socket.emit("server:hello", { message: "connected" });
 
     socket.on("room:create", (payload, ack) => {
       if (payload.mode !== 2 && payload.mode !== 4) {

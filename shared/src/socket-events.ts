@@ -52,7 +52,6 @@ export interface PlayerConnectionPayload {
 }
 
 export interface ServerToClientEvents {
-  "server:hello": (payload: { message: string }) => void;
   "room:state": (payload: LobbyState) => void;
   "game:state": (payload: ClientGameState) => void;
   "game:error": (payload: GameErrorPayload) => void;
