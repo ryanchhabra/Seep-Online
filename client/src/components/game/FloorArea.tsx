@@ -11,6 +11,8 @@ interface FloorAreaProps {
   isSelected: (item: FloorItem) => boolean;
   onToggle: (item: FloorItem) => void;
   selectionActive: boolean;
+  /** Maps a house owner's playerId to a display name. */
+  ownerName: (playerId: string) => string;
 }
 
 function floorItemKey(item: FloorItem): string {
@@ -26,13 +28,14 @@ export default function FloorArea({
   isSelected,
   onToggle,
   selectionActive,
+  ownerName,
 }: FloorAreaProps) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-2">
       <p className="text-xs uppercase tracking-wide text-zinc-500">
         Floor · Deck: {deckCount} left
       </p>
-      <div className="flex min-h-[7rem] w-full flex-wrap items-center justify-center gap-3">
+      <div className="flex min-h-[9rem] w-full flex-wrap items-center justify-center gap-3">
         <AnimatePresence>
           {floor.map((item) => {
             const eligible = isEligible(item);
@@ -53,27 +56,31 @@ export default function FloorArea({
                 {item.type === "card" ? (
                   <PlayingCard
                     card={item.card}
-                    size="md"
+                    size="lg"
                     dimmed={dimmed}
                     selected={selected}
                     interactive={interactive}
                   />
                 ) : (
                   <div
-                    className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed p-2 transition-opacity ${selected ? "border-emerald-500" : "border-amber-400/60"} ${dimmed ? "opacity-30" : "opacity-100"} ${!interactive ? "cursor-default" : ""} `}
+                    className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 p-2 transition-opacity ${item.house.cemented ? "border-solid" : "border-dashed"} ${selected ? "border-emerald-500" : "border-amber-400/60"} ${dimmed ? "opacity-30" : "opacity-100"} ${!interactive ? "cursor-default" : ""} `}
                   >
                     <span className="text-xs font-bold text-amber-500">
-                      Build · {item.house.value}
+                      {item.house.cemented ? "Cemented" : "House"} ·{" "}
+                      {item.house.value}
+                    </span>
+                    <span className="text-[0.65rem] text-zinc-500">
+                      {item.house.owners.map(ownerName).join(" & ")}
                     </span>
                     {/* pointer-events-none: these are decorative (rendered
                     via disabled buttons), so clicks pass through to the
                     house's own onClick above instead of being swallowed. */}
-                    <div className="flex -space-x-6 pointer-events-none">
+                    <div className="flex -space-x-8 pointer-events-none">
                       {item.house.cards.map((c) => (
                         <PlayingCard
                           key={`${c.rank}-${c.suit}`}
                           card={c}
-                          size="sm"
+                          size="md"
                         />
                       ))}
                     </div>

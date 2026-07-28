@@ -1,28 +1,79 @@
 import {
-  CAPTURE_VALUE,
+  partnershipOfSeat,
+  type Card,
   type GameState,
   type House,
   type PlayBuild,
 } from "@seep/shared";
-import { cardsEqual, findCardIndex, removeCardAt } from "./utils";
+import {
+  cardValue,
+  cardsEqual,
+  findCardIndex,
+  findSummingSubset,
+  removeCardAt,
+} from "./utils";
 
-const MAX_CAPTURE_VALUE = 13;
+const MIN_HOUSE_VALUE = 9;
+const MAX_HOUSE_VALUE = 13;
+
+function seatOfPlayer(state: GameState, playerId: string): number {
+  return state.seats.findIndex((s) => s.playerId === playerId);
+}
+
+function sameTeam(
+  state: GameState,
+  playerIdA: string,
+  playerIdB: string,
+): boolean {
+  const seatA = seatOfPlayer(state, playerIdA);
+  const seatB = seatOfPlayer(state, playerIdB);
+  return (
+    partnershipOfSeat(seatA, state.playerCount) ===
+    partnershipOfSeat(seatB, state.playerCount)
+  );
+}
 
 /**
- * Combines the played card with one or more LOOSE floor cards into a new
- * house whose declared value is the sum of every combined card's capture
- * value. Building directly on top of an existing house (stacking builds) is
- * out of scope for this ruleset — a build only ever consumes loose floor
- * cards plus the played card, keeping "what can this house be captured
- * with" unambiguous. A house sits on the floor until captured; per the
- * spec, ANY player (not just the builder) may capture it later by playing
- * a card whose capture value matches the house's declared value — there is
- * no builder-exclusive claim, only `House.builtBy` for informational
- * display.
+ * Ownership when adding matching value to an existing house (cementing).
+ * If the actor already owns it, they're just topping up their own
+ * obligation. If their partner already owns it, the partner keeps sole
+ * responsibility and the actor adds freely. Otherwise (only opponents own
+ * it, or it has no owner yet) the actor must retain a spare matching card
+ * and becomes an additional owner.
+ */
+function resolveCementOwnership(
+  state: GameState,
+  actorPlayerId: string,
+  currentOwners: string[],
+): { owners: string[]; mustRetainCard: boolean } {
+  if (currentOwners.includes(actorPlayerId)) {
+    return { owners: currentOwners, mustRetainCard: true };
+  }
+  const partnerAlreadyOwns = currentOwners.some((ownerId) =>
+    sameTeam(state, actorPlayerId, ownerId),
+  );
+  if (partnerAlreadyOwns) {
+    return { owners: currentOwners, mustRetainCard: false };
+  }
+  return { owners: [...currentOwners, actorPlayerId], mustRetainCard: true };
+}
+
+/**
+ * Establishes a new house, or adds to / breaks / cements an existing one
+ * (`action.targetHouseId`).
  *
- * To stop players from parking an uncapturable pile on the floor forever,
- * the builder must still hold, in their hand after playing this card, at
- * least one card whose capture value equals the declared build value.
+ * Cementing adds a second independent "copy" of the house's value: the
+ * played card plus any selected loose floor cards must sum to *exactly*
+ * the house's current, unchanged value (never your own house? no — it's
+ * legal on your own house too, it just may cost you a spare card). Owners
+ * only ever change on cementing when the actor isn't already covered by
+ * themselves or their partner.
+ *
+ * Breaking *raises* an ordinary house's value by adding one card from
+ * hand — never floor cards, per the real rule — so the new value is the
+ * house's old value plus that card's own capture value. It's illegal on
+ * your own house, and it seizes sole ownership for the breaker. A cemented
+ * house can never be broken, only added to.
  */
 export function applyBuild(
   state: GameState,
@@ -33,10 +84,6 @@ export function applyBuild(
   const cardIndex = findCardIndex(seatState.hand, action.card);
   if (cardIndex === -1) {
     return { error: "Played card is not in your hand" };
-  }
-
-  if (action.floorCards.length === 0) {
-    return { error: "Build requires at least one floor card" };
   }
 
   const looseIndexes: number[] = [];
@@ -55,43 +102,186 @@ export function applyBuild(
     looseIndexes.push(idx);
   }
 
-  const combinedValue =
-    CAPTURE_VALUE[action.card.rank] +
-    action.floorCards.reduce((sum, c) => sum + CAPTURE_VALUE[c.rank], 0);
+  const addedValue =
+    cardValue(action.card) +
+    action.floorCards.reduce((sum, c) => sum + cardValue(c), 0);
 
-  if (combinedValue !== action.declaredValue) {
-    return {
-      error: `Declared value ${action.declaredValue} does not match the combined total ${combinedValue}`,
-    };
+  let targetHouse: House | null = null;
+  if (action.targetHouseId) {
+    const item = state.floor.find(
+      (f) => f.type === "house" && f.house.id === action.targetHouseId,
+    );
+    if (!item || item.type !== "house") {
+      return { error: `House ${action.targetHouseId} is not on the floor` };
+    }
+    targetHouse = item.house;
   }
-  if (combinedValue < 1 || combinedValue > MAX_CAPTURE_VALUE) {
-    return {
-      error: `Build value ${combinedValue} could never be captured by any card`,
-    };
+
+  let resultValue: number;
+  let resultCards: Card[];
+  let resultOwners: string[];
+  let mustRetainCard: boolean;
+  let cemented: boolean;
+  const removedHouseIds = new Set<string>();
+
+  if (!targetHouse) {
+    if (action.floorCards.length === 0) {
+      return {
+        error: "Building a new house requires at least one floor card",
+      };
+    }
+    if (action.declaredValue !== addedValue) {
+      return {
+        error: `Declared value ${action.declaredValue} does not match the combined total ${addedValue}`,
+      };
+    }
+    if (addedValue < MIN_HOUSE_VALUE || addedValue > MAX_HOUSE_VALUE) {
+      return {
+        error: `A house must be valued ${MIN_HOUSE_VALUE}-${MAX_HOUSE_VALUE}`,
+      };
+    }
+    resultValue = addedValue;
+    resultCards = [action.card, ...action.floorCards];
+    resultOwners = [seatState.playerId];
+    mustRetainCard = true;
+    cemented = false;
+  } else if (!targetHouse.cemented) {
+    const isBreakAttempt = action.declaredValue > targetHouse.value;
+    if (isBreakAttempt) {
+      if (action.floorCards.length > 0) {
+        return {
+          error:
+            "Breaking a house can only use a single card from your hand, never floor cards",
+        };
+      }
+      const brokenValue = targetHouse.value + cardValue(action.card);
+      if (action.declaredValue !== brokenValue) {
+        return {
+          error: `Declared value ${action.declaredValue} does not match the broken total ${brokenValue}`,
+        };
+      }
+      if (brokenValue > MAX_HOUSE_VALUE) {
+        return {
+          error: `A house must be valued ${MIN_HOUSE_VALUE}-${MAX_HOUSE_VALUE}`,
+        };
+      }
+      if (targetHouse.owners.includes(seatState.playerId)) {
+        return { error: "You cannot break your own house" };
+      }
+      removedHouseIds.add(targetHouse.id);
+      resultValue = brokenValue;
+      resultCards = [...targetHouse.cards, action.card];
+      resultOwners = [seatState.playerId];
+      mustRetainCard = true;
+      cemented = false;
+    } else {
+      if (action.declaredValue !== targetHouse.value) {
+        return {
+          error: `Declared value ${action.declaredValue} does not match the house's value ${targetHouse.value}`,
+        };
+      }
+      if (addedValue !== targetHouse.value) {
+        return {
+          error: `Cementing requires the played card and any selected floor cards to add up to exactly ${targetHouse.value}`,
+        };
+      }
+      removedHouseIds.add(targetHouse.id);
+      const resolved = resolveCementOwnership(
+        state,
+        seatState.playerId,
+        targetHouse.owners,
+      );
+      resultValue = targetHouse.value;
+      resultCards = [...targetHouse.cards, action.card, ...action.floorCards];
+      resultOwners = resolved.owners;
+      mustRetainCard = resolved.mustRetainCard;
+      cemented = true;
+    }
+  } else {
+    if (action.declaredValue !== targetHouse.value) {
+      return { error: "A cemented house can only be added to, never broken" };
+    }
+    if (addedValue !== targetHouse.value) {
+      return {
+        error: `Adding to a cemented house requires the played card and any selected floor cards to add up to exactly ${targetHouse.value}`,
+      };
+    }
+    removedHouseIds.add(targetHouse.id);
+    const resolved = resolveCementOwnership(
+      state,
+      seatState.playerId,
+      targetHouse.owners,
+    );
+    resultValue = targetHouse.value;
+    resultCards = [...targetHouse.cards, action.card, ...action.floorCards];
+    resultOwners = resolved.owners;
+    mustRetainCard = resolved.mustRetainCard;
+    cemented = true;
   }
 
   const handAfterPlay = removeCardAt(seatState.hand, cardIndex);
-  const canEventuallyCapture = handAfterPlay.some(
-    (c) => CAPTURE_VALUE[c.rank] === combinedValue,
-  );
-  if (!canEventuallyCapture) {
+  if (
+    mustRetainCard &&
+    !handAfterPlay.some((c) => cardValue(c) === resultValue)
+  ) {
     return {
-      error:
-        "You must hold a card matching the build's declared value to build it",
+      error: `You must hold a card matching the house's value (${resultValue}) to do this`,
     };
   }
 
+  // Invariant: no two separate houses of the same value. If our result
+  // collides with another house, merge them into one cemented house.
+  const collidingHouse = state.floor.find(
+    (f) =>
+      f.type === "house" &&
+      f.house.value === resultValue &&
+      !removedHouseIds.has(f.house.id),
+  );
+  if (collidingHouse && collidingHouse.type === "house") {
+    resultCards = [...resultCards, ...collidingHouse.house.cards];
+    resultOwners = Array.from(
+      new Set([...resultOwners, ...collidingHouse.house.owners]),
+    );
+    removedHouseIds.add(collidingHouse.house.id);
+    cemented = true;
+  }
+
+  // Invariant: no house coexists with loose cards that add up to its
+  // value — fold in the first such stray match found (an unowned loose
+  // fold never introduces a new owner, since nobody was responsible for
+  // those cards).
+  const remainingLooseCards = state.floor
+    .map((f, i) => ({ f, i }))
+    .filter(({ f, i }) => f.type === "card" && !looseIndexes.includes(i));
+  const foldMatch = findSummingSubset(
+    remainingLooseCards.map(({ f }) => (f as { card: Card }).card),
+    resultValue,
+  );
+  const foldedFloorIndexes = new Set<number>();
+  if (foldMatch) {
+    for (const localIdx of foldMatch) {
+      const { f, i } = remainingLooseCards[localIdx];
+      if (f.type === "card") {
+        resultCards = [...resultCards, f.card];
+        foldedFloorIndexes.add(i);
+      }
+    }
+    cemented = true;
+  }
+
   const house: House = {
-    id: `house-${state.nextHouseId}`,
-    value: combinedValue,
-    cards: [action.card, ...action.floorCards],
-    builtBy: seatState.playerId,
+    id: targetHouse ? targetHouse.id : `house-${state.nextHouseId}`,
+    value: resultValue,
+    cards: resultCards,
+    cemented,
+    owners: resultOwners,
   };
 
   const floor = [
-    ...state.floor.filter(
-      (f, i) => !(f.type === "card" && looseIndexes.includes(i)),
-    ),
+    ...state.floor.filter((f, i) => {
+      if (f.type === "house") return !removedHouseIds.has(f.house.id);
+      return !looseIndexes.includes(i) && !foldedFloorIndexes.has(i);
+    }),
     { type: "house" as const, house },
   ];
 
@@ -104,6 +294,6 @@ export function applyBuild(
     seats,
     floor,
     turn: (seat + 1) % state.playerCount,
-    nextHouseId: state.nextHouseId + 1,
+    nextHouseId: targetHouse ? state.nextHouseId : state.nextHouseId + 1,
   };
 }

@@ -2,26 +2,25 @@
 
 import {
   partnershipOfSeat,
+  type ClientGameState,
   type LobbyState,
-  type PartnershipId,
 } from "@seep/shared";
+import { liveRoundPoints } from "@/lib/game-rules";
 
 interface ScoreBoardProps {
   lobby: LobbyState;
-  scores: Record<PartnershipId, number>;
-  playerCount: 2 | 4;
+  game: ClientGameState;
 }
 
-export default function ScoreBoard({
-  lobby,
-  scores,
-  playerCount,
-}: ScoreBoardProps) {
-  const groups: Record<PartnershipId, string[]> = { 0: [], 1: [] };
+export default function ScoreBoard({ lobby, game }: ScoreBoardProps) {
+  const groups: Record<0 | 1, string[]> = { 0: [], 1: [] };
   lobby.seats.forEach((seat) => {
-    const partnership = partnershipOfSeat(seat.seat, playerCount);
+    const partnership = partnershipOfSeat(seat.seat, game.playerCount);
     groups[partnership].push(seat.displayName ?? `Seat ${seat.seat + 1}`);
   });
+
+  const roundPoints = liveRoundPoints(game);
+  const showLivePoints = game.status === "bidding" || game.status === "playing";
 
   return (
     <div className="flex gap-4 rounded-xl border border-black/10 px-4 py-2 text-sm dark:border-white/15">
@@ -35,7 +34,15 @@ export default function ScoreBoard({
           <span className="text-zinc-500">
             {groups[partnership].join(" & ")}
           </span>
-          <span className="font-semibold">{scores[partnership]}</span>
+          <span className="font-semibold">{game.scores[partnership]}</span>
+          {showLivePoints && (
+            <span
+              className="text-xs text-zinc-400"
+              title="Points captured so far this round"
+            >
+              (+{roundPoints[partnership]})
+            </span>
+          )}
         </div>
       ))}
     </div>

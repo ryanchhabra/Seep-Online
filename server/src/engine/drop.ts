@@ -1,10 +1,12 @@
 import type { GameState, PlayDrop } from "@seep/shared";
-import { findCardIndex, removeCardAt } from "./utils";
+import { canCapture, cardValue, findCardIndex, removeCardAt } from "./utils";
 
 /**
  * Places the played card face-up on the floor with no capture or build.
- * Always legal as long as the card is in the player's hand — Seep does not
- * force a capture even when one is available.
+ * Mandatory capture: illegal if any capture is available for this card's
+ * value (a matching house, loose card, or summing set of loose cards) —
+ * the player must take it instead. Building remains a free choice
+ * regardless, so this check only ever blocks drop.
  */
 export function applyDrop(
   state: GameState,
@@ -15,6 +17,12 @@ export function applyDrop(
   const cardIndex = findCardIndex(seatState.hand, action.card);
   if (cardIndex === -1) {
     return { error: "Played card is not in your hand" };
+  }
+
+  if (canCapture(state.floor, cardValue(action.card))) {
+    return {
+      error: "You must capture when a capture is available for this card",
+    };
   }
 
   const seats = state.seats.map((s, i) =>

@@ -1,25 +1,21 @@
 "use client";
 
 import type { Card } from "@seep/shared";
-
-const SUIT_SYMBOL: Record<Card["suit"], string> = {
-  spades: "♠",
-  hearts: "♥",
-  diamonds: "♦",
-  clubs: "♣",
-};
-
-function isRedSuit(suit: Card["suit"]): boolean {
-  return suit === "hearts" || suit === "diamonds";
-}
+import { cardImageSrc } from "@/lib/game-rules";
 
 type CardSize = "sm" | "md" | "lg";
 
-const SIZE_CLASSES: Record<CardSize, string> = {
-  sm: "h-12 w-9 text-[10px]",
-  md: "h-20 w-14 text-sm",
-  lg: "h-28 w-20 text-lg",
+const HEIGHT_CLASSES: Record<CardSize, string> = {
+  sm: "h-12",
+  md: "h-20",
+  lg: "h-28",
 };
+
+// Matches the source SVGs' own viewBox ratio (167.0869141 x 242.6669922) so
+// the image fills its box with zero letterboxing — any mismatch there was
+// what exposed a sliver of the wrapper's background outside the card's own
+// rounded outline.
+const CARD_ASPECT = "aspect-[167.0869141/242.6669922]";
 
 interface PlayingCardProps {
   /** Omit to render a face-down back (used for opponents' hands). */
@@ -40,7 +36,7 @@ export default function PlayingCard({
   interactive = false,
   onClick,
 }: PlayingCardProps) {
-  const sizeClass = SIZE_CLASSES[size];
+  const sizeClass = `${HEIGHT_CLASSES[size]} ${CARD_ASPECT}`;
 
   if (!card) {
     return (
@@ -50,20 +46,20 @@ export default function PlayingCard({
     );
   }
 
-  const red = isRedSuit(card.suit);
-
   return (
     <button
       type="button"
       disabled={!interactive}
       onClick={onClick}
-      className={`flex ${sizeClass} flex-col items-center justify-between rounded-md border bg-white px-1 py-1 font-semibold shadow-sm transition-all duration-150 ${red ? "text-red-600" : "text-zinc-900"} ${selected ? "-translate-y-2 border-emerald-500 ring-2 ring-emerald-400" : "border-black/10"} ${dimmed ? "opacity-30" : "opacity-100"} ${interactive ? "cursor-pointer hover:-translate-y-1" : "cursor-default"} `}
+      className={`${sizeClass} rounded-md shadow-sm transition-all duration-150 ${selected ? "-translate-y-2 ring-2 ring-emerald-400" : ""} ${dimmed ? "opacity-30" : "opacity-100"} ${interactive ? "cursor-pointer hover:-translate-y-1" : "cursor-default"} `}
     >
-      <span className="self-start leading-none">{card.rank}</span>
-      <span className="leading-none">{SUIT_SYMBOL[card.suit]}</span>
-      <span className="w-full rotate-180 self-end text-right leading-none">
-        {card.rank}
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element -- fixed local SVG set, no need for next/image's remote optimization pipeline */}
+      <img
+        src={cardImageSrc(card)}
+        alt={`${card.rank} of ${card.suit}`}
+        className="h-full w-full object-contain"
+        draggable={false}
+      />
     </button>
   );
 }

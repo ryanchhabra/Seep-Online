@@ -2,10 +2,21 @@ import { CAPTURE_VALUE, type Card } from "./cards";
 
 /**
  * Bonus awarded to a partnership for capturing every card on the floor in a
- * single move (a "sweep"). Kept separate from card point values so it can be
- * rebalanced without touching the fixed 100-point deck total.
+ * single move (a "sweep"). The bonus is tiered: a sweep on the very first
+ * play of a round is worth less (the floor only had its original 4 cards),
+ * and a sweep on the very last play of a round is worth nothing at all
+ * (nowhere left to lose points to). Kept separate from card point values so
+ * it can be rebalanced without touching the fixed 100-point deck total.
  */
-export const SWEEP_BONUS_POINTS = 25;
+export const SWEEP_BONUS_POINTS = 50;
+export const FIRST_PLAY_SWEEP_BONUS_POINTS = 25;
+export const LAST_PLAY_SWEEP_BONUS_POINTS = 0;
+
+/**
+ * A team that captures fewer than this many points in a single deal
+ * instantly loses the baazi, regardless of the running score difference.
+ */
+export const MINIMUM_ROUND_POINTS_TO_AVOID_INSTANT_LOSS = 9;
 
 /**
  * The 10 of diamonds ("Dahla") is a special high-value card in Seep, worth

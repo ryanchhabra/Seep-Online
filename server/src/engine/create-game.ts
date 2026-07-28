@@ -29,11 +29,14 @@ export function createGame(
     seats: playerIds.map((playerId) => ({
       playerId,
       hand: [],
+      reserveHand: [],
       capturedCards: [],
-      sweeps: 0,
+      sweepPoints: 0,
     })),
     floor: [],
     deck: [],
+    pendingFloorCards: [],
+    pendingBidValue: null,
     turn: 0,
     // dealNewRound always deals to (dealerSeat + 1) % playerCount first, so
     // starting the "dealer" one seat before 0 makes seat 0 lead the first round.

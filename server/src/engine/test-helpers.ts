@@ -8,8 +8,9 @@ export function makeSeat(overrides: Partial<Seat> = {}): Seat {
   return {
     playerId: "p0",
     hand: [],
+    reserveHand: [],
     capturedCards: [],
-    sweeps: 0,
+    sweepPoints: 0,
     ...overrides,
   };
 }
@@ -27,6 +28,8 @@ export function makeState(overrides: Partial<GameState> = {}): GameState {
     seats,
     floor: [],
     deck: [],
+    pendingFloorCards: [],
+    pendingBidValue: null,
     turn: 0,
     dealerSeat: playerCount - 1,
     lastCapturerSeat: null,

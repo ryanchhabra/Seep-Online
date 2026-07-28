@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import {
-  CAPTURE_VALUE,
   partnershipOfSeat,
   type Card,
   type ClientGameState,
@@ -19,6 +18,13 @@ import ScoreBoard from "./ScoreBoard";
 import RoundSummaryOverlay from "./RoundSummaryOverlay";
 import GameOverOverlay from "./GameOverOverlay";
 import { computeSeatLayout } from "@/lib/table-layout";
+import {
+  canCaptureValue,
+  canPartitionIntoGroups,
+  cardValue,
+  floorItemsEqual,
+  sortHandCards,
+} from "@/lib/game-rules";
 import {
   isSoundMuted,
   playCaptureSound,
@@ -38,26 +44,9 @@ interface GameTableProps {
 
 type Phase = "idle" | "choosing" | "capturing" | "building";
 
-const MAX_CAPTURE_VALUE = 13;
-
-function cardValue(card: Card): number {
-  return CAPTURE_VALUE[card.rank];
-}
-
-function floorItemValue(item: FloorItem): number {
-  return item.type === "card" ? cardValue(item.card) : item.house.value;
-}
-
-function sameCard(a: Card, b: Card): boolean {
-  return a.rank === b.rank && a.suit === b.suit;
-}
-
-function floorItemsEqual(a: FloorItem, b: FloorItem): boolean {
-  if (a.type === "house" && b.type === "house")
-    return a.house.id === b.house.id;
-  if (a.type === "card" && b.type === "card") return sameCard(a.card, b.card);
-  return false;
-}
+const MIN_HOUSE_VALUE = 9;
+const MAX_HOUSE_VALUE = 13;
+const BID_VALUES = [9, 10, 11, 12, 13];
 
 export default function GameTable({
   socket,
@@ -68,10 +57,15 @@ export default function GameTable({
 }: GameTableProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
-  const [selectedTargets, setSelectedTargets] = useState<FloorItem[]>([]);
+  const [selectedLooseCards, setSelectedLooseCards] = useState<Card[]>([]);
+  const [selectedHouseIds, setSelectedHouseIds] = useState<string[]>([]);
+  const [buildTargetHouseId, setBuildTargetHouseId] = useState<string | null>(
+    null,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => isSoundMuted());
+  const [handSorted, setHandSorted] = useState(false);
 
   // Every new authoritative game:state (a new object every broadcast) means
   // our last action, if any, has been applied — clear the in-progress
@@ -83,12 +77,24 @@ export default function GameTable({
     setLastSeenGame(game);
     setPhase("idle");
     setSelectedCard(null);
-    setSelectedTargets([]);
+    setSelectedLooseCards([]);
+    setSelectedHouseIds([]);
+    setBuildTargetHouseId(null);
     setSubmitting(false);
   }
 
   const mySeatState = game.seats[mySeat];
+  const displayedHand = useMemo(
+    () =>
+      handSorted
+        ? sortHandCards(mySeatState.hand ?? [])
+        : (mySeatState.hand ?? []),
+    [handSorted, mySeatState.hand],
+  );
   const isMyTurn = game.turn === mySeat && game.status === "playing";
+  const isForcedOpeningMove = isMyTurn && game.pendingBidValue !== null;
+  const isBidding = game.status === "bidding";
+  const isMyBid = isBidding && game.turn === mySeat;
 
   useEffect(() => {
     function onError(payload: { message: string }) {
@@ -121,46 +127,156 @@ export default function GameTable({
     prevCapturedTotalRef.current = total;
   }, [game]);
 
-  const legalCaptureTargets = useMemo(() => {
+  const playerIdToName = useMemo(() => {
+    const map = new Map<string, string>();
+    game.seats.forEach((seat, i) => {
+      const lobbySeat = lobby.seats.find((s) => s.seat === i);
+      map.set(seat.playerId, lobbySeat?.displayName ?? `Seat ${i + 1}`);
+    });
+    return map;
+  }, [game.seats, lobby.seats]);
+
+  function ownerName(playerId: string): string {
+    return playerIdToName.get(playerId) ?? "Unknown";
+  }
+
+  const legalHouseTargets = useMemo(() => {
     if (!selectedCard) return [];
     const value = cardValue(selectedCard);
-    return game.floor.filter((item) => floorItemValue(item) === value);
+    return game.floor.filter(
+      (item) => item.type === "house" && item.house.value === value,
+    );
   }, [selectedCard, game.floor]);
 
-  const looseFloorCards = useMemo(
-    () => game.floor.filter((item) => item.type === "card"),
-    [game.floor],
-  );
+  const captureIsPossible = useMemo(() => {
+    if (!selectedCard) return false;
+    return canCaptureValue(game.floor, cardValue(selectedCard));
+  }, [selectedCard, game.floor]);
 
-  const buildTotal = useMemo(() => {
+  const captureSelectionValid = useMemo(() => {
+    if (!selectedCard) return false;
+    if (selectedHouseIds.length === 0 && selectedLooseCards.length === 0)
+      return false;
+    if (selectedLooseCards.length === 0) return true;
+    return canPartitionIntoGroups(
+      selectedLooseCards.map(cardValue),
+      cardValue(selectedCard),
+    );
+  }, [selectedCard, selectedHouseIds, selectedLooseCards]);
+
+  const buildTargetHouse = useMemo(() => {
+    if (!buildTargetHouseId) return null;
+    const item = game.floor.find(
+      (f) => f.type === "house" && f.house.id === buildTargetHouseId,
+    );
+    return item && item.type === "house" ? item.house : null;
+  }, [buildTargetHouseId, game.floor]);
+
+  const buildAddedValue = useMemo(() => {
     const base = selectedCard ? cardValue(selectedCard) : 0;
-    const extra = selectedTargets.reduce(
-      (sum, item) => sum + (item.type === "card" ? cardValue(item.card) : 0),
+    const extra = selectedLooseCards.reduce(
+      (sum, c) => sum + cardValue(c),
       0,
     );
     return base + extra;
-  }, [selectedCard, selectedTargets]);
+  }, [selectedCard, selectedLooseCards]);
+
+  // Breaking uses a single hand card and no floor cards — the raised value
+  // is the house's old value plus that card's own value, which is always
+  // higher than the house's value for any card. The one exception is a
+  // card whose own value already equals the house's value: that's the
+  // single-card cementing case (adding a "second copy" of the value), not
+  // a break.
+  const isBreakAttempt =
+    buildTargetHouse !== null &&
+    selectedLooseCards.length === 0 &&
+    buildAddedValue !== buildTargetHouse.value;
+
+  const buildDeclaredValue = buildTargetHouse
+    ? isBreakAttempt
+      ? buildTargetHouse.value + buildAddedValue
+      : buildTargetHouse.value
+    : buildAddedValue;
+
+  const buildSelectionValid = useMemo(() => {
+    if (!selectedCard) return false;
+    if (!buildTargetHouse) {
+      return (
+        selectedLooseCards.length > 0 &&
+        buildAddedValue >= MIN_HOUSE_VALUE &&
+        buildAddedValue <= MAX_HOUSE_VALUE
+      );
+    }
+    if (isBreakAttempt) {
+      return buildDeclaredValue <= MAX_HOUSE_VALUE;
+    }
+    return buildAddedValue === buildTargetHouse.value;
+  }, [
+    selectedCard,
+    buildTargetHouse,
+    isBreakAttempt,
+    buildAddedValue,
+    buildDeclaredValue,
+    selectedLooseCards,
+  ]);
 
   function resetSelection() {
     setPhase("idle");
     setSelectedCard(null);
-    setSelectedTargets([]);
+    setSelectedLooseCards([]);
+    setSelectedHouseIds([]);
+    setBuildTargetHouseId(null);
   }
 
   function handleSelectCard(card: Card) {
     if (!isMyTurn || submitting) return;
+    if (isForcedOpeningMove && cardValue(card) !== game.pendingBidValue)
+      return;
     setActionError(null);
     setSelectedCard(card);
-    setSelectedTargets([]);
+    setSelectedLooseCards([]);
+    setSelectedHouseIds([]);
+    setBuildTargetHouseId(null);
     setPhase("choosing");
   }
 
-  function handleToggleTarget(item: FloorItem) {
-    setSelectedTargets((current) => {
-      const exists = current.some((t) => floorItemsEqual(t, item));
-      if (exists) return current.filter((t) => !floorItemsEqual(t, item));
-      return [...current, item];
-    });
+  function handleToggleCaptureTarget(item: FloorItem) {
+    if (item.type === "house") {
+      setSelectedHouseIds((current) =>
+        current.includes(item.house.id)
+          ? current.filter((id) => id !== item.house.id)
+          : [...current, item.house.id],
+      );
+    } else {
+      setSelectedLooseCards((current) =>
+        current.some((c) => c.rank === item.card.rank && c.suit === item.card.suit)
+          ? current.filter(
+              (c) => !(c.rank === item.card.rank && c.suit === item.card.suit),
+            )
+          : [...current, item.card],
+      );
+    }
+  }
+
+  function handleToggleBuildTarget(item: FloorItem) {
+    if (item.type === "house") {
+      setBuildTargetHouseId((current) =>
+        current === item.house.id ? null : item.house.id,
+      );
+    } else {
+      setSelectedLooseCards((current) =>
+        current.some((c) => c.rank === item.card.rank && c.suit === item.card.suit)
+          ? current.filter(
+              (c) => !(c.rank === item.card.rank && c.suit === item.card.suit),
+            )
+          : [...current, item.card],
+      );
+    }
+  }
+
+  function submitBid(value: number) {
+    setSubmitting(true);
+    socket.emit("game:action", { roomCode, action: { type: "bid", value } });
   }
 
   function submitDrop() {
@@ -173,35 +289,30 @@ export default function GameTable({
   }
 
   function submitCapture() {
-    if (!selectedCard || selectedTargets.length === 0) return;
+    if (!selectedCard || !captureSelectionValid) return;
     setSubmitting(true);
     socket.emit("game:action", {
       roomCode,
       action: {
         type: "capture",
         card: selectedCard,
-        targets: selectedTargets.map((item) =>
-          item.type === "card"
-            ? { type: "card" as const, card: item.card }
-            : { type: "house" as const, houseId: item.house.id },
-        ),
+        houseIds: selectedHouseIds,
+        looseCards: selectedLooseCards,
       },
     });
   }
 
   function submitBuild() {
-    if (!selectedCard || selectedTargets.length === 0) return;
-    const floorCards = selectedTargets
-      .filter((item) => item.type === "card")
-      .map((item) => item.card);
+    if (!selectedCard || !buildSelectionValid) return;
     setSubmitting(true);
     socket.emit("game:action", {
       roomCode,
       action: {
         type: "build",
         card: selectedCard,
-        floorCards,
-        declaredValue: buildTotal,
+        floorCards: selectedLooseCards,
+        targetHouseId: buildTargetHouseId ?? undefined,
+        declaredValue: buildDeclaredValue,
       },
     });
   }
@@ -228,18 +339,25 @@ export default function GameTable({
       : "ring-2 ring-amber-500/30";
   }
 
-  function isEligibleTarget(item: FloorItem): boolean {
-    if (phase === "capturing") {
-      return legalCaptureTargets.some((t) => floorItemsEqual(t, item));
+  function isCaptureEligible(item: FloorItem): boolean {
+    if (item.type === "house") {
+      return legalHouseTargets.some((t) => floorItemsEqual(t, item));
     }
-    if (phase === "building") {
-      return item.type === "card";
-    }
-    return false;
+    return true;
   }
 
-  function isSelectedTarget(item: FloorItem): boolean {
-    return selectedTargets.some((t) => floorItemsEqual(t, item));
+  function isCaptureSelected(item: FloorItem): boolean {
+    if (item.type === "house") return selectedHouseIds.includes(item.house.id);
+    return selectedLooseCards.some(
+      (c) => c.rank === item.card.rank && c.suit === item.card.suit,
+    );
+  }
+
+  function isBuildSelected(item: FloorItem): boolean {
+    if (item.type === "house") return item.house.id === buildTargetHouseId;
+    return selectedLooseCards.some(
+      (c) => c.rank === item.card.rank && c.suit === item.card.suit,
+    );
   }
 
   const currentTurnName = seatInfo(game.turn).name;
@@ -248,14 +366,16 @@ export default function GameTable({
   return (
     <div className="relative flex w-full max-w-4xl flex-col gap-4 rounded-2xl border border-black/10 p-4 dark:border-white/15">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <ScoreBoard
-          lobby={lobby}
-          scores={game.scores}
-          playerCount={game.playerCount}
-        />
+        <ScoreBoard lobby={lobby} game={game} />
         <div className="flex items-center gap-3">
           <p className="text-sm text-zinc-500">
-            {isMyTurn ? "Your turn" : `${currentTurnName}'s turn`}
+            {isBidding
+              ? isMyBid
+                ? "Your bid"
+                : `${currentTurnName} is bidding…`
+              : isMyTurn
+                ? "Your turn"
+                : `${currentTurnName}'s turn`}
           </p>
           <button
             type="button"
@@ -302,24 +422,55 @@ export default function GameTable({
       <FloorArea
         floor={game.floor}
         deckCount={game.deckCount}
-        isEligible={isEligibleTarget}
-        isSelected={isSelectedTarget}
-        onToggle={handleToggleTarget}
+        isEligible={phase === "building" ? () => true : isCaptureEligible}
+        isSelected={phase === "building" ? isBuildSelected : isCaptureSelected}
+        onToggle={
+          phase === "building" ? handleToggleBuildTarget : handleToggleCaptureTarget
+        }
         selectionActive={
           (phase === "capturing" || phase === "building") && !submitting
         }
+        ownerName={ownerName}
       />
 
       <div className="flex min-h-[3rem] flex-col items-center justify-center gap-2">
         {actionError && <p className="text-sm text-red-500">{actionError}</p>}
-        {phase === "choosing" && selectedCard && (
+
+        {isBidding && isMyBid && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <p className="text-sm text-zinc-500">
+              Bid a house value from your hand:
+            </p>
+            {BID_VALUES.filter((value) =>
+              (mySeatState.hand ?? []).some((c) => cardValue(c) === value),
+            ).map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={submitting}
+                onClick={() => submitBid(value)}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
+              >
+                Bid {value}
+              </button>
+            ))}
+          </div>
+        )}
+        {isBidding && !isMyBid && (
+          <p className="text-sm text-zinc-500">
+            Waiting for {currentTurnName} to bid…
+          </p>
+        )}
+
+        {!isBidding && phase === "choosing" && selectedCard && (
           <div className="flex flex-wrap justify-center gap-2">
             <button
               type="button"
-              disabled={legalCaptureTargets.length === 0 || submitting}
+              disabled={!captureIsPossible || submitting}
               onClick={() => {
                 setPhase("capturing");
-                setSelectedTargets([]);
+                setSelectedLooseCards([]);
+                setSelectedHouseIds([]);
               }}
               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
             >
@@ -327,10 +478,11 @@ export default function GameTable({
             </button>
             <button
               type="button"
-              disabled={looseFloorCards.length === 0 || submitting}
+              disabled={game.floor.length === 0 || submitting}
               onClick={() => {
                 setPhase("building");
-                setSelectedTargets([]);
+                setSelectedLooseCards([]);
+                setBuildTargetHouseId(null);
               }}
               className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
             >
@@ -338,8 +490,13 @@ export default function GameTable({
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={captureIsPossible || submitting}
               onClick={submitDrop}
+              title={
+                captureIsPossible
+                  ? "A capture is available, so you must take it"
+                  : undefined
+              }
               className="rounded-lg bg-zinc-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
             >
               Drop
@@ -354,14 +511,15 @@ export default function GameTable({
             </button>
           </div>
         )}
-        {phase === "capturing" && (
+        {!isBidding && phase === "capturing" && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <p className="text-sm text-zinc-500">
-              Select matching cards/builds ({selectedTargets.length} selected)
+              Select houses and/or loose cards summing to{" "}
+              {selectedCard ? cardValue(selectedCard) : ""}
             </p>
             <button
               type="button"
-              disabled={selectedTargets.length === 0 || submitting}
+              disabled={!captureSelectionValid || submitting}
               onClick={submitCapture}
               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
             >
@@ -377,25 +535,22 @@ export default function GameTable({
             </button>
           </div>
         )}
-        {phase === "building" && (
+        {!isBidding && phase === "building" && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <p className="text-sm text-zinc-500">
-              Build total: {buildTotal}
-              {buildTotal > MAX_CAPTURE_VALUE
-                ? " (too high — remove a card)"
-                : ""}
+              {buildTargetHouse
+                ? isBreakAttempt
+                  ? `Break the ${buildTargetHouse.value}-house into a ${buildDeclaredValue}-house`
+                  : `Cement the ${buildTargetHouse.value}-house (${buildAddedValue}/${buildTargetHouse.value})`
+                : `New house total: ${buildAddedValue}`}
             </p>
             <button
               type="button"
-              disabled={
-                selectedTargets.length === 0 ||
-                buildTotal > MAX_CAPTURE_VALUE ||
-                submitting
-              }
+              disabled={!buildSelectionValid || submitting}
               onClick={submitBuild}
               className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
             >
-              Confirm build ({buildTotal})
+              Confirm build
             </button>
             <button
               type="button"
@@ -407,18 +562,37 @@ export default function GameTable({
             </button>
           </div>
         )}
-        {phase === "idle" && (
+        {!isBidding && phase === "idle" && (
           <p className="text-sm text-zinc-500">
-            {isMyTurn ? "Select a card to play" : "Waiting for your turn…"}
+            {isMyTurn
+              ? isForcedOpeningMove
+                ? `Play a card worth ${game.pendingBidValue}`
+                : "Select a card to play"
+              : "Waiting for your turn…"}
           </p>
         )}
       </div>
 
+      <div className="flex items-center justify-center">
+        <button
+          type="button"
+          onClick={() => setHandSorted((s) => !s)}
+          className="rounded-full border border-black/10 px-3 py-1 text-xs text-zinc-500 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
+        >
+          {handSorted ? "Unsort hand" : "Sort hand"}
+        </button>
+      </div>
+
       <HandArea
-        hand={mySeatState.hand ?? []}
+        hand={displayedHand}
         selectedCard={selectedCard}
         interactive={isMyTurn && !submitting}
         onSelect={handleSelectCard}
+        isCardSelectable={
+          isForcedOpeningMove
+            ? (card) => cardValue(card) === game.pendingBidValue
+            : undefined
+        }
       />
 
       {game.status === "round-over" && (

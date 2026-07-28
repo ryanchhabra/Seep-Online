@@ -1,6 +1,6 @@
 import {
   BAAZI_LEAD_POINTS,
-  SWEEP_BONUS_POINTS,
+  MINIMUM_ROUND_POINTS_TO_AVOID_INSTANT_LOSS,
   cardScoreValue,
   partnershipOfSeat,
   type GameState,
@@ -9,14 +9,17 @@ import {
 import { flattenFloor } from "./utils";
 
 /**
- * A round ends once the deck is empty and every hand is empty too (no more
- * cards can ever be dealt or played). If this fires right after a capture,
- * maybeRedealHands has already had its chance to top up hands from the
- * deck and declined to (because the deck was empty), so this check is safe
- * to run unconditionally after every action.
+ * A round ends once every seat's active hand *and* reserve hand (2-player
+ * mode only) are empty and the deck has nothing left to deal — no more
+ * cards can ever be dealt or played. If a 2-player reserve hand still had
+ * cards, `maybeSwapReserveHands` would already have swapped it into `hand`
+ * before this runs, so checking both here is a defensive, self-consistent
+ * guard rather than the primary mechanism.
  */
 export function maybeEndRound(state: GameState): GameState {
-  const allHandsEmpty = state.seats.every((seat) => seat.hand.length === 0);
+  const allHandsEmpty = state.seats.every(
+    (seat) => seat.hand.length === 0 && seat.reserveHand.length === 0,
+  );
   if (!allHandsEmpty || state.deck.length > 0) {
     return state;
   }
@@ -42,8 +45,7 @@ export function maybeEndRound(state: GameState): GameState {
       (sum, card) => sum + cardScoreValue(card),
       0,
     );
-    const sweepPoints = seat.sweeps * SWEEP_BONUS_POINTS;
-    roundScores[partnership] += cardPoints + sweepPoints;
+    roundScores[partnership] += cardPoints + seat.sweepPoints;
   });
 
   const scores: Record<PartnershipId, number> = {
@@ -51,13 +53,28 @@ export function maybeEndRound(state: GameState): GameState {
     1: state.scores[1] + roundScores[1],
   };
 
-  const lead = Math.abs(scores[0] - scores[1]);
-  const gameOver = lead >= BAAZI_LEAD_POINTS;
-  const winner: PartnershipId | null = gameOver
-    ? scores[0] > scores[1]
+  // A side that captures under the minimum in a single deal instantly
+  // loses the baazi, regardless of the running lead. Both sides can never
+  // fall under this at once: the deal's point pool alone totals 100, so a
+  // side scoring below the threshold implies the other captured the rest.
+  const instantLossSide: PartnershipId | null =
+    roundScores[0] < MINIMUM_ROUND_POINTS_TO_AVOID_INSTANT_LOSS
       ? 0
-      : 1
-    : null;
+      : roundScores[1] < MINIMUM_ROUND_POINTS_TO_AVOID_INSTANT_LOSS
+        ? 1
+        : null;
+
+  const lead = Math.abs(scores[0] - scores[1]);
+  const gameOver = instantLossSide !== null || lead >= BAAZI_LEAD_POINTS;
+  const winner: PartnershipId | null = !gameOver
+    ? null
+    : instantLossSide !== null
+      ? instantLossSide === 0
+        ? 1
+        : 0
+      : scores[0] > scores[1]
+        ? 0
+        : 1;
 
   return {
     ...state,

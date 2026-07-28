@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardScoreValue, SWEEP_BONUS_POINTS } from "@seep/shared";
+import { cardScoreValue } from "@seep/shared";
 import { maybeEndRound } from "./end-round";
 import { createDeck } from "./deck";
 import { card, makeSeat, makeState } from "./test-helpers";
@@ -46,6 +46,18 @@ describe("maybeEndRound", () => {
     expect(maybeEndRound(state2)).toEqual(state2);
   });
 
+  it("does nothing while a 2-player reserve hand still has cards, even if the active hand is empty", () => {
+    const state = makeState({
+      playerCount: 2,
+      seats: [
+        makeSeat({ playerId: "p0", hand: [], reserveHand: [card("2", "clubs")] }),
+        makeSeat({ playerId: "p1", hand: [], reserveHand: [] }),
+      ],
+      deck: [],
+    });
+    expect(maybeEndRound(state)).toEqual(state);
+  });
+
   it("awards leftover floor cards to the last capturer", () => {
     const state = makeState({
       playerCount: 2,
@@ -69,7 +81,11 @@ describe("maybeEndRound", () => {
       card("A", "hearts"),
       card("K", "clubs"),
     ]);
-    // A(hearts)=1pt, K(clubs)=0pt (non-spade, non-ace) -> partnership 0 = 1
+    // Both sides are under the 9-point minimum here, which would normally
+    // trigger an instant loss — but with 100 as the total point pool spread
+    // across just these two cards, partnership 0 (1 point) is the only side
+    // actually below the line; scoring nothing for partnership 1 isn't a
+    // capture at all so it doesn't trigger anything for them either.
     expect(result.roundScores).toEqual({ 0: 1, 1: 0 });
     expect(result.scores).toEqual({ 0: 1, 1: 0 });
   });
@@ -91,7 +107,7 @@ describe("maybeEndRound", () => {
     expect(result.roundScores).toEqual({ 0: 0, 1: 0 });
   });
 
-  it("adds a sweep bonus per sweep on top of card points", () => {
+  it("adds accumulated sweep points on top of card points", () => {
     const state = makeState({
       playerCount: 2,
       seats: [
@@ -99,7 +115,7 @@ describe("maybeEndRound", () => {
           playerId: "p0",
           hand: [],
           capturedCards: [card("2", "spades")],
-          sweeps: 2,
+          sweepPoints: 100,
         }),
         makeSeat({ playerId: "p1", hand: [] }),
       ],
@@ -108,8 +124,8 @@ describe("maybeEndRound", () => {
     });
 
     const result = maybeEndRound(state);
-    // 2 (spade face value) + 2 sweeps * SWEEP_BONUS_POINTS
-    expect(result.roundScores).toEqual({ 0: 2 + 2 * SWEEP_BONUS_POINTS, 1: 0 });
+    // 2 (spade face value) + 100 accumulated sweep bonus points
+    expect(result.roundScores).toEqual({ 0: 102, 1: 0 });
   });
 
   it("accumulates cumulative scores across multiple rounds of the same baazi", () => {
@@ -122,25 +138,35 @@ describe("maybeEndRound", () => {
             hand: [],
             capturedCards: [card("K", "spades")],
           }),
-          makeSeat({ playerId: "p1", hand: [] }),
+          makeSeat({
+            playerId: "p1",
+            hand: [],
+            capturedCards: [card("Q", "spades")],
+          }),
         ],
         deck: [],
         floor: [],
         scores: { 0: 0, 1: 0 },
       }),
     );
-    expect(roundOneEnd.scores).toEqual({ 0: 13, 1: 0 });
+    expect(roundOneEnd.scores).toEqual({ 0: 13, 1: 12 });
     expect(roundOneEnd.status).toBe("round-over");
 
     const roundTwoEnd = maybeEndRound(
       makeState({
         playerCount: 2,
         seats: [
-          makeSeat({ playerId: "p0", hand: [] }),
+          // Each side needs >= 9 points this deal too, or the 9-point
+          // instant-loss rule would end the baazi outright instead.
+          makeSeat({
+            playerId: "p0",
+            hand: [],
+            capturedCards: [card("9", "spades")],
+          }),
           makeSeat({
             playerId: "p1",
             hand: [],
-            capturedCards: [card("Q", "spades")],
+            capturedCards: [card("10", "spades")],
           }),
         ],
         deck: [],
@@ -150,7 +176,7 @@ describe("maybeEndRound", () => {
         scores: roundOneEnd.scores,
       }),
     );
-    expect(roundTwoEnd.scores).toEqual({ 0: 13, 1: 12 });
+    expect(roundTwoEnd.scores).toEqual({ 0: 22, 1: 22 });
     expect(roundTwoEnd.status).toBe("round-over");
   });
 
@@ -163,9 +189,13 @@ describe("maybeEndRound", () => {
             playerId: "p0",
             hand: [],
             capturedCards: [card("K", "spades")],
-            sweeps: 4,
+            sweepPoints: 100,
           }),
-          makeSeat({ playerId: "p1", hand: [] }),
+          makeSeat({
+            playerId: "p1",
+            hand: [],
+            capturedCards: [card("Q", "spades")],
+          }),
         ],
         deck: [],
         floor: [],
@@ -173,7 +203,7 @@ describe("maybeEndRound", () => {
       }),
     );
 
-    // 13 + 4*25 = 113 >= 100 point lead
+    // 13 + 100 = 113 vs 12 -> a lead of 101, past the 100-point threshold
     expect(result.scores[0] - result.scores[1]).toBeGreaterThanOrEqual(100);
     expect(result.status).toBe("game-over");
     expect(result.winner).toBe(0);
@@ -189,7 +219,11 @@ describe("maybeEndRound", () => {
             hand: [],
             capturedCards: [card("K", "spades")],
           }),
-          makeSeat({ playerId: "p1", hand: [] }),
+          makeSeat({
+            playerId: "p1",
+            hand: [],
+            capturedCards: [card("Q", "spades")],
+          }),
         ],
         deck: [],
         floor: [],
@@ -199,5 +233,62 @@ describe("maybeEndRound", () => {
 
     expect(result.status).toBe("round-over");
     expect(result.winner).toBeNull();
+  });
+
+  describe("the 9-point instant-loss rule", () => {
+    it("ends the baazi immediately when a side scores under 9 points in a single deal, regardless of the running lead", () => {
+      const result = maybeEndRound(
+        makeState({
+          playerCount: 2,
+          seats: [
+            makeSeat({
+              playerId: "p0",
+              hand: [],
+              capturedCards: [card("K", "spades"), card("Q", "spades")], // 25 pts
+            }),
+            makeSeat({
+              playerId: "p1",
+              hand: [],
+              capturedCards: [card("2", "hearts")], // 0 pts — under the 9-point minimum
+            }),
+          ],
+          deck: [],
+          floor: [],
+          // partnership 1 was massively ahead overall, but that doesn't
+          // save them from an instant loss this deal.
+          scores: { 0: 0, 1: 90 },
+        }),
+      );
+
+      expect(result.status).toBe("game-over");
+      // partnership 1 fell under the minimum, so partnership 0 wins outright.
+      expect(result.winner).toBe(0);
+    });
+
+    it("does not trigger when both sides clear the 9-point minimum", () => {
+      const result = maybeEndRound(
+        makeState({
+          playerCount: 2,
+          seats: [
+            makeSeat({
+              playerId: "p0",
+              hand: [],
+              capturedCards: [card("9", "spades")],
+            }),
+            makeSeat({
+              playerId: "p1",
+              hand: [],
+              capturedCards: [card("9", "spades")], // arbitrary distinct capture set below
+            }),
+          ],
+          deck: [],
+          floor: [],
+          scores: { 0: 0, 1: 0 },
+        }),
+      );
+
+      expect(result.status).toBe("round-over");
+      expect(result.winner).toBeNull();
+    });
   });
 });

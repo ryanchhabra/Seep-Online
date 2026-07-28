@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { GameState, PlayAction } from "@seep/shared";
-import { applyAction, createGame, dealNewRound } from "../engine";
+import {
+  applyAction,
+  createGame,
+  dealNewRound,
+  nextDealerSeat,
+} from "../engine";
 import { generateRoomCode } from "./room-code";
 import type { Room, RoomSeat } from "./types";
 
@@ -314,8 +319,17 @@ export class RoomManager {
     }
 
     if (room.game.status === "game-over") {
+      // The next baazi's opening dealer follows the partner-shift rule off
+      // the *just-finished* game's final dealer/scores, not the fresh
+      // game's reset state (which would always land on the sentinel seat
+      // createGame starts every game at). dealNewRound's own internal
+      // nextDealerSeat call sees the fresh game's tied 0-0 scores and takes
+      // the "same dealer stays" branch, so seeding dealerSeat here
+      // propagates unchanged into the new baazi.
+      const startingDealerSeat = nextDealerSeat(room.game);
       const playerIds = room.seats.map((s) => s.reconnectToken!);
       let game: GameState = createGame(room.mode, { playerIds });
+      game = { ...game, dealerSeat: startingDealerSeat };
       game = dealNewRound(game);
       room.game = game;
       return { room };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CAPTURE_VALUE } from "@seep/shared";
 import { RoomManager } from "./room-manager";
 
 function newManager(
@@ -204,9 +205,10 @@ describe("startGame", () => {
     const result = manager.startGame(roomCode, "socket-a");
     if ("error" in result) throw new Error(result.error);
     expect(result.room.phase).toBe("playing");
-    expect(result.room.game?.status).toBe("playing");
-    result.room.game?.seats.forEach((seat) =>
-      expect(seat.hand).toHaveLength(4),
+    expect(result.room.game?.status).toBe("bidding");
+    const bidderSeat = result.room.game!.turn;
+    result.room.game?.seats.forEach((seat, i) =>
+      expect(seat.hand).toHaveLength(i === bidderSeat ? 4 : 0),
     );
   });
 
@@ -289,7 +291,7 @@ describe("applyGameAction", () => {
     expect(result).toEqual({ error: "It is not your turn" });
   });
 
-  it("applies a legal action and advances the turn", () => {
+  it("applies a legal bid and reveals the floor without changing whose turn it is", () => {
     const manager = newManager();
     const { roomCode } = manager.createRoom("host-socket", 2);
     manager.joinRoom(roomCode, "socket-a", "Alice");
@@ -297,16 +299,22 @@ describe("applyGameAction", () => {
     const started = manager.startGame(roomCode, "socket-a");
     if ("error" in started) throw new Error(started.error);
 
-    const turnSeat = started.room.game!.turn;
-    const turnSocket = turnSeat === 0 ? "socket-a" : "socket-b";
-    const card = started.room.game!.seats[turnSeat].hand[0];
+    const bidderSeat = started.room.game!.turn;
+    const bidderSocket = bidderSeat === 0 ? "socket-a" : "socket-b";
+    const bidCard = started.room.game!.seats[bidderSeat].hand.find(
+      (c) => CAPTURE_VALUE[c.rank] >= 9,
+    )!;
+    const bidValue = CAPTURE_VALUE[bidCard.rank];
 
-    const result = manager.applyGameAction(roomCode, turnSocket, {
-      type: "drop",
-      card,
+    const result = manager.applyGameAction(roomCode, bidderSocket, {
+      type: "bid",
+      value: bidValue,
     });
     if ("error" in result) throw new Error(result.error);
-    expect(result.room.game?.turn).toBe((turnSeat + 1) % 2);
+    expect(result.room.game?.status).toBe("playing");
+    expect(result.room.game?.pendingBidValue).toBe(bidValue);
+    expect(result.room.game?.floor).toHaveLength(4);
+    expect(result.room.game?.turn).toBe(bidderSeat);
   });
 });
 
@@ -361,10 +369,11 @@ describe("continueGame", () => {
 
     const result = manager.continueGame(roomCode, "socket-a");
     if ("error" in result) throw new Error(result.error);
-    expect(result.room.game?.status).toBe("playing");
+    expect(result.room.game?.status).toBe("bidding");
     expect(result.room.game?.scores).toEqual({ 0: 40, 1: 20 });
-    result.room.game?.seats.forEach((seat) =>
-      expect(seat.hand).toHaveLength(4),
+    const bidderSeat = result.room.game!.turn;
+    result.room.game?.seats.forEach((seat, i) =>
+      expect(seat.hand).toHaveLength(i === bidderSeat ? 4 : 0),
     );
   });
 
@@ -376,6 +385,7 @@ describe("continueGame", () => {
     manager.startGame(roomCode, "socket-a");
 
     const room = manager.getRoom(roomCode)!;
+    const finishedDealerSeat = room.game!.dealerSeat;
     room.game = {
       ...room.game!,
       status: "game-over",
@@ -385,9 +395,13 @@ describe("continueGame", () => {
 
     const result = manager.continueGame(roomCode, "socket-a");
     if ("error" in result) throw new Error(result.error);
-    expect(result.room.game?.status).toBe("playing");
+    expect(result.room.game?.status).toBe("bidding");
     expect(result.room.game?.scores).toEqual({ 0: 0, 1: 0 });
     expect(result.room.game?.winner).toBeNull();
+    // The next baazi's dealer follows the partner-shift rule off the
+    // just-finished game's dealer, not a reset sentinel — in 2-player mode
+    // that means it always passes to the other seat.
+    expect(result.room.game?.dealerSeat).toBe((finishedDealerSeat + 1) % 2);
   });
 });
 

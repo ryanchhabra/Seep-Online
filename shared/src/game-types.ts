@@ -17,32 +17,53 @@ export function partnershipOfSeat(
 }
 
 /**
- * A "house" is a pile of cards built on the floor with a declared capture
- * value, left for a later capture by anyone (not just its builder) holding
- * a card matching that value. See /server/src/engine/build.ts for the
- * exact build/eligibility rules.
+ * A "house" (ghar) is a pile of cards on the floor with a declared capture
+ * value (9-13). It starts **ordinary**: it can be captured by anyone
+ * holding a matching card, broken by another player (raising its value and
+ * seizing sole ownership — never your own house), or cemented (folding in
+ * more matching value, which can create a second owner). Once **cemented**
+ * it can never be broken, only added to. See /server/src/engine/build.ts
+ * for the exact rules.
  */
 export interface House {
   id: string;
   value: number;
   cards: Card[];
-  /** Informational only — the builder has no special/exclusive claim to capture it. */
-  builtBy: string;
+  cemented: boolean;
+  /**
+   * playerIds responsible for keeping a matching card in hand until this
+   * house is captured. Usually one player (whoever created or last broke
+   * it); a cemented house can have a second owner if it was cemented by
+   * someone other than the existing owner(s) without breaking it first.
+   */
+  owners: string[];
 }
 
 export type FloorItem =
-  { type: "card"; card: Card } | { type: "house"; house: House };
+  | { type: "card"; card: Card }
+  | { type: "house"; house: House };
 
 export interface Seat {
   playerId: string;
   hand: Card[];
+  /**
+   * 2-player mode only: a second 12-card hand dealt face-down at the start
+   * of the round, swapped in once both players' active hands are empty.
+   * Always empty in 4-player mode.
+   */
+  reserveHand: Card[];
   /** Cards this seat has personally captured so far this round. */
   capturedCards: Card[];
-  /** Sweeps made by this seat so far this round. */
-  sweeps: number;
+  /** Accumulated sweep bonus points so far this round (varies per sweep — see scoring.ts). */
+  sweepPoints: number;
 }
 
-export type GameStatus = "not-started" | "playing" | "round-over" | "game-over";
+export type GameStatus =
+  | "not-started"
+  | "bidding"
+  | "playing"
+  | "round-over"
+  | "game-over";
 
 export interface GameState {
   playerCount: 2 | 4;
@@ -50,6 +71,19 @@ export interface GameState {
   floor: FloorItem[];
   /** Cards not yet dealt into any hand or onto the floor this round. */
   deck: Card[];
+  /**
+   * The floor's 4 cards, drawn but held face-down while status is
+   * "bidding" — the bidder chooses blind, without seeing the floor. Moved
+   * into `floor` once the bid is submitted. Deliberately never exposed in
+   * the client-safe projection (see /shared/src/client-game-state.ts).
+   */
+  pendingFloorCards: Card[];
+  /**
+   * Set once the bidder submits their bid; constrains their immediately
+   * following capture/build/drop to a card of this value. Cleared after
+   * that action resolves.
+   */
+  pendingBidValue: number | null;
   /** Seat index whose turn it is to play. */
   turn: number;
   dealerSeat: number;
@@ -67,20 +101,30 @@ export interface GameState {
   nextHouseId: number;
 }
 
-export type CaptureTarget =
-  { type: "card"; card: Card } | { type: "house"; houseId: string };
-
 export interface PlayCapture {
   type: "capture";
   card: Card;
-  targets: CaptureTarget[];
+  /** Houses being captured — each must match the played card's value exactly, never as part of a sum. */
+  houseIds: string[];
+  /**
+   * Loose floor cards being captured. Together they must partition into
+   * one or more disjoint groups that each sum to exactly the played card's
+   * value (a single matching card is just a group of one) — see
+   * partitionIntoGroups in /server/src/engine/utils.ts.
+   */
+  looseCards: Card[];
 }
 
 export interface PlayBuild {
   type: "build";
   card: Card;
-  /** Loose floor cards combined with `card` into the new house. Building on top of an existing house is not supported (see build.ts). */
+  /** Loose floor cards combined with `card`. */
   floorCards: Card[];
+  /**
+   * When set, this build adds to / breaks / cements an existing house
+   * rather than establishing a brand new one — see build.ts.
+   */
+  targetHouseId?: string;
   declaredValue: number;
 }
 
@@ -89,4 +133,10 @@ export interface PlayDrop {
   card: Card;
 }
 
-export type PlayAction = PlayCapture | PlayBuild | PlayDrop;
+export interface PlayBid {
+  type: "bid";
+  /** Must be 9-13 and match the capture value of a card in the bidder's hand. */
+  value: number;
+}
+
+export type PlayAction = PlayCapture | PlayBuild | PlayDrop | PlayBid;

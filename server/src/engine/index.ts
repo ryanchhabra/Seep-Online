@@ -1,5 +1,11 @@
 export { createGame, type CreateGameOptions } from "./create-game";
-export { dealNewRound, maybeRedealHands } from "./deal";
+export {
+  dealNewRound,
+  completeDeal,
+  maybeSwapReserveHands,
+  nextDealerSeat,
+} from "./deal";
+export { applySubmitBid } from "./bid";
 export { applyAction } from "./apply-action";
 export { maybeEndRound } from "./end-round";
 export { createDeck } from "./deck";

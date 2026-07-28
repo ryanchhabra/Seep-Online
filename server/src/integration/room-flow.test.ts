@@ -17,8 +17,13 @@ import type {
   ServerToClientEvents,
   SocketData,
 } from "@seep/shared";
+import { CAPTURE_VALUE, RANKS, SUITS } from "@seep/shared";
 import { RoomManager } from "../rooms/room-manager";
 import { registerRoomHandlers } from "../socket-handlers";
+
+function fullDeck(): Card[] {
+  return SUITS.flatMap((suit) => RANKS.map((rank) => ({ rank, suit })));
+}
 
 type TestSocket = ClientSocket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -108,42 +113,64 @@ describe("room + game socket flow (integration)", () => {
 
     const [aliceState, bobState] = await Promise.all([aliceStateP, bobStateP]);
 
-    // --- Privacy: each player sees only their own hand ---
-    expect(aliceState.seats[0].hand).toHaveLength(4);
-    expect(aliceState.seats[1].hand).toBeNull();
-    expect(aliceState.seats[1].handCount).toBe(4);
+    // --- Bidding phase: only the bidder has any cards, and only they can see them ---
+    expect(aliceState.status).toBe("bidding");
+    const bidderSeat = aliceState.turn as number;
+    const bidderSocket = bidderSeat === 0 ? alice : bob;
+    const bidderState = bidderSeat === 0 ? aliceState : bobState;
+    const otherState = bidderSeat === 0 ? bobState : aliceState;
 
-    expect(bobState.seats[1].hand).toHaveLength(4);
-    expect(bobState.seats[0].hand).toBeNull();
-    expect(bobState.seats[0].handCount).toBe(4);
+    const bidderHand: Card[] = bidderState.seats[bidderSeat].hand;
+    expect(bidderHand).toHaveLength(4);
+    expect(otherState.seats[bidderSeat].hand).toBeNull();
+    expect(otherState.seats[bidderSeat].handCount).toBe(4);
+    const otherSeat = bidderSeat === 0 ? 1 : 0;
+    expect(bidderState.seats[otherSeat].hand).toBeNull();
+    expect(bidderState.seats[otherSeat].handCount).toBe(0);
 
-    // --- Illegal move: whoever's turn it is tries to play a card they don't hold ---
-    const turnSeat = aliceState.turn as number;
-    const turnSocket = turnSeat === 0 ? alice : bob;
-    const turnHand: Card[] =
-      turnSeat === 0 ? aliceState.seats[0].hand : bobState.seats[1].hand;
-    const otherHand: Card[] =
-      turnSeat === 0 ? bobState.seats[1].hand : aliceState.seats[0].hand;
-    const otherSeat = turnSeat === 0 ? 1 : 0;
-
-    const cardNotInHand = otherHand[0];
-    const errorP = waitForEvent(turnSocket, "game:error");
-    turnSocket.emit("game:action", {
+    // --- Illegal action: a non-bid action is rejected while bidding ---
+    const biddingErrorP = waitForEvent(bidderSocket, "game:error");
+    bidderSocket.emit("game:action", {
       roomCode,
-      action: { type: "drop", card: cardNotInHand },
+      action: { type: "drop", card: bidderHand[0] },
     });
-    const errorPayload = await errorP;
-    expect(errorPayload.message).toMatch(/not in your hand/i);
+    expect((await biddingErrorP).message).toMatch(/bid/i);
 
-    // --- Legal move: drop the actual first card in hand ---
-    const otherSocket = turnSeat === 0 ? bob : alice;
-    const nextStateP = waitForEvent(otherSocket, "game:state");
-    turnSocket.emit("game:action", {
+    // --- Illegal bid: playing a card the bidder doesn't actually hold ---
+    const cardNotInHand = fullDeck().find(
+      (c) => !bidderHand.some((h) => h.rank === c.rank && h.suit === c.suit),
+    )!;
+    const badBidValue = CAPTURE_VALUE[cardNotInHand.rank];
+    const validBidValues = bidderHand
+      .map((c) => CAPTURE_VALUE[c.rank])
+      .filter((v) => v >= 9 && v <= 13);
+    if (!validBidValues.includes(badBidValue)) {
+      const badBidErrorP = waitForEvent(bidderSocket, "game:error");
+      bidderSocket.emit("game:action", {
+        roomCode,
+        action: { type: "bid", value: badBidValue },
+      });
+      expect((await badBidErrorP).message).toBeTruthy();
+    }
+
+    // --- Legal bid: reveals the floor and hands the bidder their forced opening move ---
+    const bidValue = validBidValues[0];
+    const aliceAfterBidP = waitForEvent(alice, "game:state");
+    const bobAfterBidP = waitForEvent(bob, "game:state");
+    bidderSocket.emit("game:action", {
       roomCode,
-      action: { type: "drop", card: turnHand[0] },
+      action: { type: "bid", value: bidValue },
     });
-    const nextState = await nextStateP;
-    expect(nextState.turn).toBe(otherSeat);
+    const [aliceAfterBid, bobAfterBid] = await Promise.all([
+      aliceAfterBidP,
+      bobAfterBidP,
+    ]);
+    expect(aliceAfterBid.status).toBe("playing");
+    expect(bobAfterBid.status).toBe("playing");
+    expect(aliceAfterBid.pendingBidValue).toBe(bidValue);
+    expect(aliceAfterBid.floor).toHaveLength(4);
+    // Still the bidder's turn — they owe a forced opening move.
+    expect(aliceAfterBid.turn).toBe(bidderSeat);
 
     alice.close();
     bob.close();
