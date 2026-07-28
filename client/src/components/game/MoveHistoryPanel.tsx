@@ -24,37 +24,39 @@ interface MoveHistoryPanelProps {
 
 export default function MoveHistoryPanel({ moves }: MoveHistoryPanelProps) {
   return (
-    <div className="flex w-full flex-col gap-3 rounded-2xl border border-black/10 p-4 lg:w-72 lg:shrink-0 dark:border-white/15">
-      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-        Move history
-      </p>
-      <div className="flex max-h-[32rem] flex-col gap-2 overflow-y-auto lg:max-h-[36rem]">
-        <AnimatePresence initial={false}>
-          {moves.map((move) => (
-            <motion.div
-              key={move.id}
-              layout
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="flex items-center gap-3 rounded-lg border border-black/10 p-2 dark:border-white/10"
-            >
-              <PlayingCard card={move.card} size="md" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
-                  {move.playerName}
-                </p>
-                <p className="text-xs text-zinc-500">
-                  {ACTION_LABEL[move.type]}
-                </p>
-              </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-        {moves.length === 0 && (
-          <p className="text-sm text-zinc-500">No moves yet</p>
-        )}
+    <div className="table-frame flex w-full flex-col gap-3 rounded-xl p-1.5 shadow-lg shadow-black/40 sm:rounded-2xl sm:p-2 lg:w-72 lg:shrink-0">
+      <div className="flex flex-col gap-3 rounded-lg border-2 border-gold/50 bg-felt p-3 sm:rounded-xl sm:p-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-cream-dim">
+          Move history
+        </p>
+        <div className="flex max-h-[32rem] flex-col gap-2 overflow-y-auto lg:max-h-[36rem]">
+          <AnimatePresence initial={false}>
+            {moves.map((move) => (
+              <motion.div
+                key={move.id}
+                layout
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-center gap-3 rounded-lg border border-gold/35 bg-felt-2/50 p-2"
+              >
+                <PlayingCard card={move.card} size="md" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-cream">
+                    {move.playerName}
+                  </p>
+                  <p className="text-xs text-cream-dim">
+                    {ACTION_LABEL[move.type]}
+                  </p>
+                </div>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+          {moves.length === 0 && (
+            <p className="text-sm text-cream-dim">No moves yet</p>
+          )}
+        </div>
       </div>
     </div>
   );

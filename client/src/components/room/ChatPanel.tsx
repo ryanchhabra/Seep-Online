@@ -82,20 +82,20 @@ export default function ChatPanel({
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
       {open && (
-        <div className="flex h-80 w-72 flex-col overflow-hidden rounded-xl border border-black/10 bg-white shadow-lg dark:border-white/15 dark:bg-zinc-900">
-          <div className="border-b border-black/10 px-3 py-2 text-sm font-medium dark:border-white/15">
+        <div className="flex h-80 w-72 flex-col overflow-hidden rounded-xl border-2 border-gold/50 bg-felt shadow-lg shadow-black/40">
+          <div className="border-b border-gold/20 px-3 py-2 text-sm font-medium text-cream">
             Room chat
           </div>
           <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto p-3">
             {messages.length === 0 && (
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-cream-dim">
                 No messages yet — say hello!
               </p>
             )}
             {messages.map((m) => (
-              <div key={m.id} className="text-sm">
+              <div key={m.id} className="text-sm text-cream">
                 <span
-                  className={`font-medium ${m.seat === mySeat ? "text-emerald-600 dark:text-emerald-400" : ""}`}
+                  className={`font-medium ${m.seat === mySeat ? "text-marigold" : "text-cream"}`}
                 >
                   {m.displayName}:
                 </span>{" "}
@@ -105,19 +105,19 @@ export default function ChatPanel({
           </div>
           <form
             onSubmit={handleSubmit}
-            className="flex gap-2 border-t border-black/10 p-2 dark:border-white/15"
+            className="flex gap-2 border-t border-gold/20 p-2"
           >
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Message…"
               maxLength={500}
-              className="min-w-0 flex-1 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm text-black dark:border-white/15 dark:bg-zinc-800 dark:text-white"
+              className="min-w-0 flex-1 rounded-lg border border-gold/25 bg-felt-2 px-3 py-1.5 text-sm text-cream placeholder:text-cream-dim/60"
             />
             <button
               type="submit"
               disabled={draft.trim().length === 0}
-              className="rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-black"
+              className="rounded-lg bg-marigold px-3 py-1.5 text-sm font-medium text-card-ink disabled:opacity-40"
             >
               Send
             </button>
@@ -127,11 +127,11 @@ export default function ChatPanel({
       <button
         type="button"
         onClick={handleToggle}
-        className="relative flex h-12 w-12 items-center justify-center rounded-full bg-black text-xl text-white shadow-lg dark:bg-white dark:text-black"
+        className="relative flex h-12 w-12 items-center justify-center rounded-full border border-gold/40 bg-marigold text-xl text-card-ink shadow-lg shadow-black/40"
       >
         💬
         {unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs font-medium text-white">
+          <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-gold/40 bg-oxblood text-xs font-medium text-cream">
             {unread > 9 ? "9+" : unread}
           </span>
         )}

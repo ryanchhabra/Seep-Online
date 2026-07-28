@@ -36,6 +36,7 @@ export default function HandArea({
           return (
             <motion.div
               key={cardKey(card)}
+              data-hand-card={cardKey(card)}
               layout
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -55,7 +56,7 @@ export default function HandArea({
         })}
       </AnimatePresence>
       {hand.length === 0 && (
-        <p className="text-sm text-zinc-500">No cards left in hand</p>
+        <p className="text-sm text-cream-dim">No cards left in hand</p>
       )}
     </div>
   );

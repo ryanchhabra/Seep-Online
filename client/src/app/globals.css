@@ -1,26 +1,70 @@
 @import "tailwindcss";
 
+/*
+ * Seep Online is a card table, not a toggleable light/dark utility — this
+ * commits to a single "Marigold" look (deep oxblood + marigold/gold +
+ * emerald felt) rather than following the system light/dark preference.
+ * See /Users/ryanchhabra/.claude/plans/vast-sparking-candy.md for the
+ * design rationale.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --color-oxblood: #2c0b10;
+  --color-mat: #430f16;
+  --color-felt: #0d3e30;
+  --color-felt-2: #12503f;
+  --color-marigold: #f2a93c;
+  --color-gold: #e8c46b;
+  --color-cream: #fbefdd;
+  --color-cream-dim: #e3b98f;
+  --color-card: #fbf6ec;
+  --color-card-ink: #2c0b10;
+  --color-teal: #4fb3a8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-oxblood: var(--color-oxblood);
+  --color-mat: var(--color-mat);
+  --color-felt: var(--color-felt);
+  --color-felt-2: var(--color-felt-2);
+  --color-marigold: var(--color-marigold);
+  --color-gold: var(--color-gold);
+  --color-cream: var(--color-cream);
+  --color-cream-dim: var(--color-cream-dim);
+  --color-card: var(--color-card);
+  --color-card-ink: var(--color-card-ink);
+  --color-teal: var(--color-teal);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+body {
+  background: var(--color-oxblood);
+  color: var(--color-cream);
+  font-family: var(--font-sans);
+}
+
+.table-frame {
+  background-color: var(--color-mat);
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgba(0, 0, 0, 0.1) 0px,
+    rgba(0, 0, 0, 0.1) 2px,
+    transparent 2px,
+    transparent 9px
+  );
+}
+
+@keyframes turn-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(242, 169, 60, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(242, 169, 60, 0);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.turn-glow {
+  animation: turn-glow 1.8s ease-in-out infinite;
 }

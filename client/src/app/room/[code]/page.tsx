@@ -165,9 +165,9 @@ export default function RoomPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-8 bg-zinc-50 px-6 py-12 dark:bg-black">
+    <div className="flex flex-1 flex-col items-center gap-8 bg-oxblood px-3 py-8 sm:px-6 sm:py-12">
       {!connected ? (
-        <p className="text-zinc-500">Connecting to game server…</p>
+        <p className="text-cream-dim">Connecting to game server…</p>
       ) : mySeat === null ? (
         <JoinGate
           roomCode={roomCode}
@@ -177,14 +177,14 @@ export default function RoomPage() {
           onJoin={(name) => joinRoom(name)}
         />
       ) : !lobby ? (
-        <p className="text-zinc-500">Loading room…</p>
+        <p className="text-cream-dim">Loading room…</p>
       ) : (
         <>
           <div className="flex w-full max-w-4xl items-center justify-between">
             <button
               type="button"
               onClick={handleLeave}
-              className="text-sm text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
+              className="text-sm text-cream-dim hover:text-cream"
             >
               ← Leave room
             </button>
@@ -210,7 +210,7 @@ export default function RoomPage() {
               mySeat={mySeat}
             />
           ) : (
-            <p className="text-zinc-500">Loading game…</p>
+            <p className="text-cream-dim">Loading game…</p>
           )}
           <ChatPanel socket={socket} roomCode={roomCode} mySeat={mySeat} />
         </>

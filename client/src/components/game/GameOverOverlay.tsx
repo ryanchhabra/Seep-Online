@@ -34,10 +34,10 @@ export default function GameOverOverlay({
   const winner = game.winner;
 
   return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-black/80 backdrop-blur-sm">
-      <div className="flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-white/15 bg-zinc-900 p-6 text-center text-white">
+    <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-oxblood/85 backdrop-blur-sm">
+      <div className="flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border-2 border-gold/50 bg-mat p-6 text-center text-cream">
         <p className="text-2xl">🏆</p>
-        <p className="text-lg font-semibold">
+        <p className="font-display text-lg font-bold">
           {winner !== null
             ? `${partnershipLabel(lobby, game.playerCount, winner)} win the baazi!`
             : "Game over"}
@@ -59,12 +59,12 @@ export default function GameOverOverlay({
           <button
             type="button"
             onClick={onRematch}
-            className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-black"
+            className="rounded-lg bg-marigold px-4 py-2 text-sm font-medium text-card-ink"
           >
             Rematch
           </button>
         ) : (
-          <p className="text-sm text-zinc-400">
+          <p className="text-sm text-cream-dim">
             Waiting for the host to start a rematch…
           </p>
         )}

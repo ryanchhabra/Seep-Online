@@ -14,6 +14,7 @@ import {
 import HandArea from "./HandArea";
 import FloorArea from "./FloorArea";
 import OpponentSeat from "./OpponentSeat";
+import CapturePile from "./CapturePile";
 import ScoreBoard from "./ScoreBoard";
 import RoundSummaryOverlay from "./RoundSummaryOverlay";
 import GameOverOverlay from "./GameOverOverlay";
@@ -32,6 +33,7 @@ import {
   playCardSound,
   setSoundMuted,
 } from "@/lib/sound";
+import { useMoveAnimation } from "@/hooks/useMoveAnimation";
 
 type AppSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -67,6 +69,14 @@ export default function GameTable({
   const [actionError, setActionError] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => isSoundMuted());
   const [handSorted, setHandSorted] = useState(false);
+
+  const tableRef = useRef<HTMLDivElement>(null);
+  const { displayFloor, hiddenFloorKeys } = useMoveAnimation(
+    socket,
+    mySeat,
+    game,
+    tableRef,
+  );
 
   // Every new authoritative game:state (a new object every broadcast) means
   // our last action, if any, has been applied — clear the in-progress
@@ -359,6 +369,7 @@ export default function GameTable({
     const lobbySeat = lobby.seats.find((s) => s.seat === seat);
     const gameSeat = game.seats[seat];
     return {
+      seat,
       name: lobbySeat?.displayName ?? `Seat ${seat + 1}`,
       connected: lobbySeat?.connected ?? false,
       handCount: gameSeat.handCount,
@@ -371,8 +382,8 @@ export default function GameTable({
     if (game.playerCount !== 4) return "";
     const partnership = partnershipOfSeat(seat, game.playerCount);
     return partnership === 0
-      ? "ring-2 ring-sky-500/30"
-      : "ring-2 ring-amber-500/30";
+      ? "ring-2 ring-marigold/30"
+      : "ring-2 ring-teal/30";
   }
 
   function isCaptureEligible(item: FloorItem): boolean {
@@ -400,262 +411,275 @@ export default function GameTable({
   const isHost = lobby.seats.find((s) => s.seat === mySeat)?.isHost ?? false;
 
   return (
-    <div className="flex w-full max-w-6xl flex-col items-start gap-4 lg:flex-row">
-      <div className="relative flex w-full flex-1 flex-col gap-4 rounded-2xl border border-black/10 p-4 dark:border-white/15">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <ScoreBoard lobby={lobby} game={game} />
-          <div className="flex items-center gap-3">
-            <p className="text-sm text-zinc-500">
-              {isBidding
-                ? isMyBid
-                  ? "Your bid"
-                  : `${currentTurnName} is bidding…`
-                : isMyTurn
-                  ? "Your turn"
-                  : `${currentTurnName}'s turn`}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !muted;
-                setMuted(next);
-                setSoundMuted(next);
-              }}
-              title={muted ? "Unmute sound" : "Mute sound"}
-              className="rounded-full border border-black/10 p-1.5 text-sm hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
-            >
-              {muted ? "🔇" : "🔊"}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 items-center gap-4">
-          <div className="flex justify-center">
-            {seatLayout.left !== null && (
-              <OpponentSeat
-                {...seatInfo(seatLayout.left)}
-                accentClass={accentClass(seatLayout.left)}
-              />
-            )}
-          </div>
-          <div className="flex justify-center">
-            {seatLayout.top !== null && (
-              <OpponentSeat
-                {...seatInfo(seatLayout.top)}
-                accentClass={accentClass(seatLayout.top)}
-              />
-            )}
-          </div>
-          <div className="flex justify-center">
-            {seatLayout.right !== null && (
-              <OpponentSeat
-                {...seatInfo(seatLayout.right)}
-                accentClass={accentClass(seatLayout.right)}
-              />
-            )}
-          </div>
-        </div>
-
-        <FloorArea
-          floor={game.floor}
-          deckCount={game.deckCount}
-          isEligible={phase === "building" ? () => true : isCaptureEligible}
-          isSelected={
-            phase === "building" ? isBuildSelected : isCaptureSelected
-          }
-          onToggle={
-            phase === "building"
-              ? handleToggleBuildTarget
-              : handleToggleCaptureTarget
-          }
-          selectionActive={
-            (phase === "capturing" || phase === "building") && !submitting
-          }
-          ownerName={ownerName}
-        />
-
-        <div className="flex min-h-[3rem] flex-col items-center justify-center gap-2">
-          {actionError && <p className="text-sm text-red-500">{actionError}</p>}
-
-          {isBidding && isMyBid && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <p className="text-sm text-zinc-500">
-                Bid a house value from your hand:
+    <div
+      ref={tableRef}
+      className="flex w-full max-w-6xl flex-col items-start gap-4 lg:flex-row"
+    >
+      <div className="table-frame relative w-full flex-1 rounded-2xl p-1.5 shadow-lg shadow-black/40 sm:rounded-3xl sm:p-2">
+        <div className="relative flex w-full flex-1 flex-col gap-3 rounded-xl border-2 border-gold/50 bg-felt p-3 sm:gap-4 sm:rounded-2xl sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <ScoreBoard lobby={lobby} game={game} />
+            <div className="flex items-center gap-3">
+              <p className="text-sm text-cream-dim">
+                {isBidding
+                  ? isMyBid
+                    ? "Your bid"
+                    : `${currentTurnName} is bidding…`
+                  : isMyTurn
+                    ? "Your turn"
+                    : `${currentTurnName}'s turn`}
               </p>
-              {BID_VALUES.filter((value) =>
-                (mySeatState.hand ?? []).some((c) => cardValue(c) === value),
-              ).map((value) => (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !muted;
+                  setMuted(next);
+                  setSoundMuted(next);
+                }}
+                title={muted ? "Unmute sound" : "Mute sound"}
+                className="rounded-full border border-gold/40 p-2.5 text-sm text-cream hover:bg-felt-2"
+              >
+                {muted ? "🔇" : "🔊"}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 items-center gap-1 sm:gap-4">
+            <div className="flex justify-center">
+              {seatLayout.left !== null && (
+                <OpponentSeat
+                  {...seatInfo(seatLayout.left)}
+                  accentClass={accentClass(seatLayout.left)}
+                />
+              )}
+            </div>
+            <div className="flex justify-center">
+              {seatLayout.top !== null && (
+                <OpponentSeat
+                  {...seatInfo(seatLayout.top)}
+                  accentClass={accentClass(seatLayout.top)}
+                />
+              )}
+            </div>
+            <div className="flex justify-center">
+              {seatLayout.right !== null && (
+                <OpponentSeat
+                  {...seatInfo(seatLayout.right)}
+                  accentClass={accentClass(seatLayout.right)}
+                />
+              )}
+            </div>
+          </div>
+
+          <FloorArea
+            floor={displayFloor}
+            deckCount={game.deckCount}
+            isEligible={phase === "building" ? () => true : isCaptureEligible}
+            isSelected={
+              phase === "building" ? isBuildSelected : isCaptureSelected
+            }
+            onToggle={
+              phase === "building"
+                ? handleToggleBuildTarget
+                : handleToggleCaptureTarget
+            }
+            selectionActive={
+              (phase === "capturing" || phase === "building") && !submitting
+            }
+            ownerName={ownerName}
+            hiddenKeys={hiddenFloorKeys}
+          />
+
+          <div className="flex min-h-[3rem] flex-col items-center justify-center gap-2">
+            {actionError && (
+              <p className="text-sm text-red-400">{actionError}</p>
+            )}
+
+            {isBidding && isMyBid && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <p className="text-sm text-cream-dim">
+                  Bid a house value from your hand:
+                </p>
+                {BID_VALUES.filter((value) =>
+                  (mySeatState.hand ?? []).some((c) => cardValue(c) === value),
+                ).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => submitBid(value)}
+                    className="rounded-lg bg-marigold px-4 py-2 text-sm font-medium text-card-ink disabled:opacity-30"
+                  >
+                    Bid {value}
+                  </button>
+                ))}
+              </div>
+            )}
+            {isBidding && !isMyBid && (
+              <p className="text-sm text-cream-dim">
+                Waiting for {currentTurnName} to bid…
+              </p>
+            )}
+
+            {!isBidding && phase === "choosing" && selectedCard && (
+              <div className="flex flex-wrap justify-center gap-2">
                 <button
-                  key={value}
+                  type="button"
+                  disabled={!captureIsPossible || submitting}
+                  onClick={() => {
+                    setPhase("capturing");
+                    setSelectedLooseCards([]);
+                    setSelectedHouseIds([]);
+                  }}
+                  className="rounded-lg bg-marigold px-4 py-2 text-sm font-medium text-card-ink disabled:opacity-30"
+                >
+                  Capture
+                </button>
+                <button
+                  type="button"
+                  disabled={game.floor.length === 0 || submitting}
+                  onClick={() => {
+                    setPhase("building");
+                    setSelectedLooseCards([]);
+                    setBuildTargetHouseId(null);
+                  }}
+                  className="rounded-lg bg-teal px-4 py-2 text-sm font-medium text-card-ink disabled:opacity-30"
+                >
+                  Build
+                </button>
+                <button
+                  type="button"
+                  disabled={captureIsPossible || submitting}
+                  onClick={submitDrop}
+                  title={
+                    captureIsPossible
+                      ? "A capture is available, so you must take it"
+                      : undefined
+                  }
+                  className="rounded-lg bg-felt-2 px-4 py-2 text-sm font-medium text-cream disabled:opacity-30"
+                >
+                  Drop
+                </button>
+                <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => submitBid(value)}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
+                  onClick={resetSelection}
+                  className="rounded-lg border border-gold/40 px-4 py-2 text-sm text-cream disabled:opacity-30"
                 >
-                  Bid {value}
+                  Cancel
                 </button>
-              ))}
-            </div>
-          )}
-          {isBidding && !isMyBid && (
-            <p className="text-sm text-zinc-500">
-              Waiting for {currentTurnName} to bid…
-            </p>
-          )}
-
-          {!isBidding && phase === "choosing" && selectedCard && (
-            <div className="flex flex-wrap justify-center gap-2">
-              <button
-                type="button"
-                disabled={!captureIsPossible || submitting}
-                onClick={() => {
-                  setPhase("capturing");
-                  setSelectedLooseCards([]);
-                  setSelectedHouseIds([]);
-                }}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
-              >
-                Capture
-              </button>
-              <button
-                type="button"
-                disabled={game.floor.length === 0 || submitting}
-                onClick={() => {
-                  setPhase("building");
-                  setSelectedLooseCards([]);
-                  setBuildTargetHouseId(null);
-                }}
-                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
-              >
-                Build
-              </button>
-              <button
-                type="button"
-                disabled={captureIsPossible || submitting}
-                onClick={submitDrop}
-                title={
-                  captureIsPossible
-                    ? "A capture is available, so you must take it"
-                    : undefined
-                }
-                className="rounded-lg bg-zinc-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
-              >
-                Drop
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={resetSelection}
-                className="rounded-lg border border-black/10 px-4 py-2 text-sm disabled:opacity-30 dark:border-white/15"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-          {!isBidding && phase === "capturing" && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <p className="text-sm text-zinc-500">
-                Select houses and/or loose cards summing to{" "}
-                {selectedCard ? cardValue(selectedCard) : ""}
+              </div>
+            )}
+            {!isBidding && phase === "capturing" && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <p className="text-sm text-cream-dim">
+                  Select houses and/or loose cards summing to{" "}
+                  {selectedCard ? cardValue(selectedCard) : ""}
+                </p>
+                <button
+                  type="button"
+                  disabled={!captureSelectionValid || submitting}
+                  onClick={submitCapture}
+                  className="rounded-lg bg-marigold px-4 py-2 text-sm font-medium text-card-ink disabled:opacity-30"
+                >
+                  Confirm capture
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setPhase("choosing")}
+                  className="rounded-lg border border-gold/40 px-4 py-2 text-sm text-cream disabled:opacity-30"
+                >
+                  Back
+                </button>
+              </div>
+            )}
+            {!isBidding && phase === "building" && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <p className="text-sm text-cream-dim">
+                  {buildTargetHouse
+                    ? isBreakAttempt
+                      ? `Break the ${buildTargetHouse.value}-house into a ${buildDeclaredValue}-house`
+                      : `Cement the ${buildTargetHouse.value}-house (${buildAddedValue}/${buildTargetHouse.value})`
+                    : `New house total: ${buildAddedValue}`}
+                </p>
+                <button
+                  type="button"
+                  disabled={!buildSelectionValid || submitting}
+                  onClick={submitBuild}
+                  className="rounded-lg bg-teal px-4 py-2 text-sm font-medium text-card-ink disabled:opacity-30"
+                >
+                  Confirm build
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setPhase("choosing")}
+                  className="rounded-lg border border-gold/40 px-4 py-2 text-sm text-cream disabled:opacity-30"
+                >
+                  Back
+                </button>
+              </div>
+            )}
+            {!isBidding && phase === "idle" && (
+              <p className="text-sm text-cream-dim">
+                {isMyTurn
+                  ? isForcedOpeningMove
+                    ? `Play a card worth ${game.pendingBidValue}`
+                    : "Select a card to play"
+                  : "Waiting for your turn…"}
               </p>
-              <button
-                type="button"
-                disabled={!captureSelectionValid || submitting}
-                onClick={submitCapture}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
-              >
-                Confirm capture
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setPhase("choosing")}
-                className="rounded-lg border border-black/10 px-4 py-2 text-sm disabled:opacity-30 dark:border-white/15"
-              >
-                Back
-              </button>
-            </div>
-          )}
-          {!isBidding && phase === "building" && (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <p className="text-sm text-zinc-500">
-                {buildTargetHouse
-                  ? isBreakAttempt
-                    ? `Break the ${buildTargetHouse.value}-house into a ${buildDeclaredValue}-house`
-                    : `Cement the ${buildTargetHouse.value}-house (${buildAddedValue}/${buildTargetHouse.value})`
-                  : `New house total: ${buildAddedValue}`}
-              </p>
-              <button
-                type="button"
-                disabled={!buildSelectionValid || submitting}
-                onClick={submitBuild}
-                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-30"
-              >
-                Confirm build
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setPhase("choosing")}
-                className="rounded-lg border border-black/10 px-4 py-2 text-sm disabled:opacity-30 dark:border-white/15"
-              >
-                Back
-              </button>
-            </div>
-          )}
-          {!isBidding && phase === "idle" && (
-            <p className="text-sm text-zinc-500">
-              {isMyTurn
-                ? isForcedOpeningMove
-                  ? `Play a card worth ${game.pendingBidValue}`
-                  : "Select a card to play"
-                : "Waiting for your turn…"}
-            </p>
-          )}
-        </div>
+            )}
+          </div>
 
-        <div className="flex items-center justify-center">
-          <button
-            type="button"
-            onClick={() => setHandSorted((s) => !s)}
-            className="rounded-full border border-black/10 px-3 py-1 text-xs text-zinc-500 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
-          >
-            {handSorted ? "Unsort hand" : "Sort hand"}
-          </button>
-        </div>
+          <div className="flex items-center justify-between px-2">
+            <CapturePile
+              seat={mySeat}
+              count={mySeatState.capturedCards.length}
+              size="md"
+            />
+            <button
+              type="button"
+              onClick={() => setHandSorted((s) => !s)}
+              className="rounded-full border border-gold/40 px-3 py-2 text-xs text-cream-dim hover:bg-felt-2 hover:text-cream"
+            >
+              {handSorted ? "Unsort hand" : "Sort hand"}
+            </button>
+          </div>
 
-        <HandArea
-          hand={displayedHand}
-          selectedCard={selectedCard}
-          interactive={isMyTurn && !submitting}
-          onSelect={handleSelectCard}
-          isCardSelectable={
-            isForcedOpeningMove
-              ? (card) => cardValue(card) === game.pendingBidValue
-              : undefined
-          }
-        />
-
-        {game.status === "round-over" && (
-          <RoundSummaryOverlay
-            lobby={lobby}
-            game={game}
-            isHost={isHost}
-            onContinue={() =>
-              socket.emit("room:continue", { roomCode }, () => {})
+          <HandArea
+            hand={displayedHand}
+            selectedCard={selectedCard}
+            interactive={isMyTurn && !submitting}
+            onSelect={handleSelectCard}
+            isCardSelectable={
+              isForcedOpeningMove
+                ? (card) => cardValue(card) === game.pendingBidValue
+                : undefined
             }
           />
-        )}
-        {game.status === "game-over" && (
-          <GameOverOverlay
-            lobby={lobby}
-            game={game}
-            isHost={isHost}
-            onRematch={() =>
-              socket.emit("room:continue", { roomCode }, () => {})
-            }
-          />
-        )}
+
+          {game.status === "round-over" && (
+            <RoundSummaryOverlay
+              lobby={lobby}
+              game={game}
+              isHost={isHost}
+              onContinue={() =>
+                socket.emit("room:continue", { roomCode }, () => {})
+              }
+            />
+          )}
+          {game.status === "game-over" && (
+            <GameOverOverlay
+              lobby={lobby}
+              game={game}
+              isHost={isHost}
+              onRematch={() =>
+                socket.emit("room:continue", { roomCode }, () => {})
+              }
+            />
+          )}
+        </div>
       </div>
       <MoveHistoryPanel moves={moveHistory} />
     </div>

@@ -23,21 +23,23 @@ export default function ScoreBoard({ lobby, game }: ScoreBoardProps) {
   const showLivePoints = game.status === "bidding" || game.status === "playing";
 
   return (
-    <div className="flex gap-4 rounded-xl border border-black/10 px-4 py-2 text-sm dark:border-white/15">
+    <div className="flex gap-4 rounded-xl border-2 border-gold/40 bg-felt-2/50 px-4 py-2 text-sm">
       {([0, 1] as const).map((partnership) => (
         <div key={partnership} className="flex items-center gap-2">
           <span
             className={`h-2 w-2 rounded-full ${
-              partnership === 0 ? "bg-sky-500" : "bg-amber-500"
+              partnership === 0 ? "bg-marigold" : "bg-teal"
             }`}
           />
-          <span className="text-zinc-500">
+          <span className="text-cream-dim">
             {groups[partnership].join(" & ")}
           </span>
-          <span className="font-semibold">{game.scores[partnership]}</span>
+          <span className="font-semibold text-cream">
+            {game.scores[partnership]}
+          </span>
           {showLivePoints && (
             <span
-              className="text-xs text-zinc-400"
+              className="text-xs text-cream-dim/70"
               title="Points captured so far this round"
             >
               (+{roundPoints[partnership]})

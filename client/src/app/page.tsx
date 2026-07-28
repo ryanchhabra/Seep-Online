@@ -33,22 +33,20 @@ export default function Home() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-10 bg-zinc-50 px-6 py-12 font-sans dark:bg-black">
+    <div className="flex flex-1 flex-col items-center justify-center gap-10 bg-oxblood px-6 py-12 font-sans">
       <div className="flex flex-col items-center gap-3 text-center">
-        <h1 className="text-4xl font-semibold tracking-tight text-black dark:text-zinc-50">
+        <h1 className="font-display text-4xl font-bold tracking-tight text-cream">
           Seep Online
         </h1>
-        <p className="max-w-md text-lg text-zinc-600 dark:text-zinc-400">
+        <p className="max-w-md text-lg text-cream-dim">
           Real-time multiplayer Seep. Invite friends with a room code — no
           accounts required.
         </p>
       </div>
 
-      <div className="flex w-full max-w-sm flex-col gap-6 rounded-2xl border border-black/10 p-6 dark:border-white/15">
+      <div className="flex w-full max-w-sm flex-col gap-6 rounded-2xl border-2 border-gold/50 bg-felt p-6">
         <div className="flex flex-col gap-2">
-          <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
-            Table size
-          </p>
+          <p className="text-sm font-medium text-cream-dim">Table size</p>
           <div className="flex gap-2">
             {([2, 4] as const).map((option) => (
               <button
@@ -57,8 +55,8 @@ export default function Home() {
                 onClick={() => setMode(option)}
                 className={`flex-1 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
                   mode === option
-                    ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                    : "border-black/10 text-black hover:bg-black/5 dark:border-white/15 dark:text-white dark:hover:bg-white/10"
+                    ? "border-marigold bg-marigold text-card-ink"
+                    : "border-gold/40 text-cream hover:bg-felt-2"
                 }`}
               >
                 {option} Players
@@ -72,7 +70,7 @@ export default function Home() {
             type="button"
             onClick={handleCreate}
             disabled={!connected || creating}
-            className="rounded-lg bg-black px-4 py-2.5 font-medium text-white transition-opacity disabled:opacity-40 dark:bg-white dark:text-black"
+            className="rounded-lg bg-marigold px-4 py-2.5 font-medium text-card-ink transition-opacity disabled:opacity-40"
           >
             {!connected
               ? "Connecting…"
@@ -80,13 +78,13 @@ export default function Home() {
                 ? "Creating…"
                 : "Create room"}
           </button>
-          {createError && <p className="text-sm text-red-500">{createError}</p>}
+          {createError && <p className="text-sm text-red-400">{createError}</p>}
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-zinc-400">
-          <span className="h-px flex-1 bg-black/10 dark:bg-white/15" />
+        <div className="flex items-center gap-3 text-xs text-cream-dim/70">
+          <span className="h-px flex-1 bg-gold/20" />
           or join with a code
-          <span className="h-px flex-1 bg-black/10 dark:bg-white/15" />
+          <span className="h-px flex-1 bg-gold/20" />
         </div>
 
         <form onSubmit={handleJoinSubmit} className="flex gap-2">
@@ -95,12 +93,12 @@ export default function Home() {
             onChange={(e) => setJoinCode(e.target.value)}
             placeholder="ROOM CODE"
             maxLength={4}
-            className="flex-1 rounded-lg border border-black/10 bg-white px-4 py-2 uppercase tracking-widest text-black placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-400 dark:border-white/15 dark:bg-zinc-900 dark:text-white"
+            className="flex-1 rounded-lg border border-gold/40 bg-felt-2 px-4 py-2 uppercase tracking-widest text-cream placeholder:normal-case placeholder:tracking-normal placeholder:text-cream-dim/60"
           />
           <button
             type="submit"
             disabled={joinCode.trim().length === 0}
-            className="rounded-lg border border-black/10 px-4 py-2 text-sm font-medium disabled:opacity-40 dark:border-white/15"
+            className="rounded-lg border border-gold/40 px-4 py-2 text-sm font-medium text-cream disabled:opacity-40"
           >
             Join
           </button>

@@ -41,7 +41,7 @@ export default function PlayingCard({
   if (!card) {
     return (
       <div
-        className={`${sizeClass} rounded-md border border-white/20 bg-gradient-to-br from-zinc-600 to-zinc-800 shadow-sm`}
+        className={`${sizeClass} rounded-md bg-gradient-to-br from-felt-2 to-oxblood shadow-md`}
       />
     );
   }
@@ -51,7 +51,7 @@ export default function PlayingCard({
       type="button"
       disabled={!interactive}
       onClick={onClick}
-      className={`${sizeClass} rounded-md shadow-sm transition-all duration-150 ${selected ? "-translate-y-2 ring-2 ring-emerald-400" : ""} ${dimmed ? "opacity-30" : "opacity-100"} ${interactive ? "cursor-pointer hover:-translate-y-1" : "cursor-default"} `}
+      className={`${sizeClass} rounded-md shadow-md shadow-black/30 transition-all duration-150 ${selected ? "-translate-y-2 ring-2 ring-marigold" : ""} ${dimmed ? "opacity-30" : "opacity-100"} ${interactive ? "cursor-pointer hover:-translate-y-1" : "cursor-default"} `}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- fixed local SVG set, no need for next/image's remote optimization pipeline */}
       <img
