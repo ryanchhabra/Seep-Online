@@ -97,6 +97,16 @@ export function registerRoomHandlers(
         ack?.({ error: result.error });
         return;
       }
+      if (payload.action.type !== "bid") {
+        const location = roomManager.getSocketLocation(socket.id);
+        if (location) {
+          io.to(payload.roomCode).emit("game:move", {
+            seat: location.seat,
+            card: payload.action.card,
+            type: payload.action.type,
+          });
+        }
+      }
       broadcastGameState(io, result.room);
       ack?.({ ok: true });
     });

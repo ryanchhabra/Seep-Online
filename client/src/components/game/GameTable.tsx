@@ -17,6 +17,7 @@ import OpponentSeat from "./OpponentSeat";
 import ScoreBoard from "./ScoreBoard";
 import RoundSummaryOverlay from "./RoundSummaryOverlay";
 import GameOverOverlay from "./GameOverOverlay";
+import LastMoveBanner, { type LastMove } from "./LastMoveBanner";
 import { computeSeatLayout } from "@/lib/table-layout";
 import {
   canCaptureValue,
@@ -106,6 +107,43 @@ export default function GameTable({
       socket.off("game:error", onError);
     };
   }, [socket]);
+
+  // Shows a brief "so-and-so played [card]" banner for every player,
+  // driven by the one-shot game:move event rather than game:state — a
+  // capture removes the card from the floor in the same update that
+  // reports it, so without this nobody but the actor would ever see what
+  // was actually played.
+  const [lastMove, setLastMove] = useState<LastMove | null>(null);
+  useEffect(() => {
+    let dismissTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function onMove(payload: {
+      seat: number;
+      card: Card;
+      type: "capture" | "build" | "drop";
+    }) {
+      const name =
+        lobby.seats.find((s) => s.seat === payload.seat)?.displayName ??
+        `Seat ${payload.seat + 1}`;
+      const id = Date.now();
+      setLastMove({
+        id,
+        playerName: name,
+        card: payload.card,
+        type: payload.type,
+      });
+      clearTimeout(dismissTimer);
+      dismissTimer = setTimeout(() => {
+        setLastMove((current) => (current?.id === id ? null : current));
+      }, 1800);
+    }
+
+    socket.on("game:move", onMove);
+    return () => {
+      socket.off("game:move", onMove);
+      clearTimeout(dismissTimer);
+    };
+  }, [socket, lobby.seats]);
 
   // Plays a sound whenever a new authoritative state arrives, distinguishing
   // a capture (total captured cards across all seats went up) from any
@@ -419,19 +457,26 @@ export default function GameTable({
         </div>
       </div>
 
-      <FloorArea
-        floor={game.floor}
-        deckCount={game.deckCount}
-        isEligible={phase === "building" ? () => true : isCaptureEligible}
-        isSelected={phase === "building" ? isBuildSelected : isCaptureSelected}
-        onToggle={
-          phase === "building" ? handleToggleBuildTarget : handleToggleCaptureTarget
-        }
-        selectionActive={
-          (phase === "capturing" || phase === "building") && !submitting
-        }
-        ownerName={ownerName}
-      />
+      <div className="relative">
+        <LastMoveBanner move={lastMove} />
+        <FloorArea
+          floor={game.floor}
+          deckCount={game.deckCount}
+          isEligible={phase === "building" ? () => true : isCaptureEligible}
+          isSelected={
+            phase === "building" ? isBuildSelected : isCaptureSelected
+          }
+          onToggle={
+            phase === "building"
+              ? handleToggleBuildTarget
+              : handleToggleCaptureTarget
+          }
+          selectionActive={
+            (phase === "capturing" || phase === "building") && !submitting
+          }
+          ownerName={ownerName}
+        />
+      </div>
 
       <div className="flex min-h-[3rem] flex-col items-center justify-center gap-2">
         {actionError && <p className="text-sm text-red-500">{actionError}</p>}

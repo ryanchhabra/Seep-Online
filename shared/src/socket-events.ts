@@ -2,6 +2,7 @@
  * Typed Socket.io event contracts shared between /client and /server.
  */
 
+import type { Card } from "./cards";
 import type { PlayAction } from "./game-types";
 import type { ClientGameState } from "./client-game-state";
 import type { LobbyState } from "./room-types";
@@ -63,6 +64,20 @@ export interface PlayerConnectionPayload {
   seat: number;
 }
 
+/**
+ * Server -> client: fired once, right when a capture/build/drop resolves,
+ * so every player (not just the actor) briefly sees which physical card
+ * was played and by whom — independent of `game:state`, since a capture
+ * removes the card from the floor in the very same update, and it would
+ * otherwise never be visible to anyone else. Not persisted/replayed on
+ * reconnect; purely a one-shot animation cue.
+ */
+export interface GameMovePayload {
+  seat: number;
+  card: Card;
+  type: "capture" | "build" | "drop";
+}
+
 /** Client -> server: send a chat message scoped to the room the sender is currently seated in. */
 export interface ChatSendPayload {
   roomCode: string;
@@ -80,6 +95,7 @@ export interface ChatMessagePayload {
 export interface ServerToClientEvents {
   "room:state": (payload: LobbyState) => void;
   "game:state": (payload: ClientGameState) => void;
+  "game:move": (payload: GameMovePayload) => void;
   "game:error": (payload: GameErrorPayload) => void;
   "player:disconnected": (payload: PlayerConnectionPayload) => void;
   "player:reconnected": (payload: PlayerConnectionPayload) => void;
