@@ -11,7 +11,13 @@ export function getSocket(): Socket<
   ClientToServerEvents
 > {
   if (!socket) {
-    socket = io(SERVER_URL, { autoConnect: false });
+    // Long-polling only, no WebSocket upgrade attempt. Seep is turn-based,
+    // not latency-sensitive, and some networks/tunnels accept the
+    // WebSocket upgrade handshake (HTTP 101) but then silently fail to
+    // relay frames afterward — Engine.io's heartbeat times out, the
+    // connection drops, and it reconnects from scratch on a loop. Plain
+    // HTTP long-polling doesn't have this failure mode.
+    socket = io(SERVER_URL, { autoConnect: false, transports: ["polling"] });
   }
   return socket;
 }
