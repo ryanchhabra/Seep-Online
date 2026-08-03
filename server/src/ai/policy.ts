@@ -110,6 +110,8 @@ export interface GreedyActionOptions {
   /** 0 (default) picks the top-ranked action deterministically; higher values sample more broadly via softmax — the knob the difficulty tiers turn. */
   temperature?: number;
   seed?: number;
+  /** Forwarded to `enumerateActionsForSearch` — widening it broadens the capture candidates considered (the Impossible tier's "wider enumeration cap"). */
+  captureVariantCap?: number;
 }
 
 /**
@@ -133,7 +135,7 @@ export function greedyAction(
   const temperature = options.temperature ?? 0;
   const seed = options.seed ?? 1;
 
-  const scored = enumerateActionsForSearch(state, seat)
+  const scored = enumerateActionsForSearch(state, seat, { captureVariantCap: options.captureVariantCap })
     .map((action) => ({ action, score: desirability(state, seat, action) }))
     .filter((x): x is { action: PlayAction; score: number } => x.score !== null);
 
@@ -160,6 +162,7 @@ export function rolloutToRoundEnd(
   state: GameState,
   seed: number,
   temperature = 0,
+  captureVariantCap?: number,
 ): { state: GameState; nextSeed: number } {
   let current = state;
   let seedCursor = seed;
@@ -171,7 +174,7 @@ export function rolloutToRoundEnd(
       );
     }
     const seat = current.turn;
-    const { action, nextSeed } = greedyAction(current, seat, { temperature, seed: seedCursor });
+    const { action, nextSeed } = greedyAction(current, seat, { temperature, seed: seedCursor, captureVariantCap });
     seedCursor = nextSeed;
     const applied = applyAction(current, current.seats[seat].playerId, action);
     if ("error" in applied) {

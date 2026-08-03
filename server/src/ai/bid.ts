@@ -70,6 +70,8 @@ export interface ChooseBidOptions {
   /** How many random worlds to average per candidate bid value. */
   samplesPerValue: number;
   seed?: number;
+  /** Forwarded to the post-bid rollout's `enumerateActionsForSearch` calls — see policy.ts's `GreedyActionOptions`. */
+  captureVariantCap?: number;
 }
 
 /**
@@ -122,7 +124,7 @@ export function chooseBid(view: ClientGameState, seat: number, options: ChooseBi
         throw new Error(`chooseBid: sampled bid rejected by the engine: ${bidResult.error}`);
       }
 
-      const rollout = rolloutToRoundEnd(bidResult, seedCursor, 0);
+      const rollout = rolloutToRoundEnd(bidResult, seedCursor, 0, options.captureVariantCap);
       seedCursor = rollout.nextSeed;
       total += evaluate(rollout.state, partnership);
     }

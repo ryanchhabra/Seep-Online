@@ -115,7 +115,8 @@ export function buildInfoSet(view: ClientGameState, seat: number): InfoSet {
   };
 }
 
-function nextHouseIdAfter(floor: FloorItem[]): number {
+/** Exported so callers building their own minimal `GameState` from a `ClientGameState` (e.g. index.ts's Easy tier) don't have to duplicate this. */
+export function nextHouseIdAfter(floor: FloorItem[]): number {
   let max = 0;
   for (const item of floor) {
     if (item.type !== "house") continue;

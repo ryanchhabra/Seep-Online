@@ -289,17 +289,28 @@ export function enumerateActions(state: GameState, seat: number): PlayAction[] {
   return actions;
 }
 
+export interface EnumerateForSearchOptions {
+  /** Max distinct capture variants kept per played card. Raising it broadens the candidate menu (used by the Impossible tier) rather than just being a no-op cap — see the round-robin fill below. */
+  captureVariantCap?: number;
+}
+
 /**
  * Capped variant for the search hot path (Part 4): identical build/drop/bid
- * actions, but captures are reduced per played card to at most the
- * maximal-card-count selection, the maximal-points selection, and any
- * sweep-producing selection (deduped). Capturing more never leaves an
- * opponent worse off for a fixed played card — captured points are always
- * non-negative — so a dominated, strictly-smaller capture is safe to prune
- * from the search tree; the uncapped enumerator above remains available
- * wherever exhaustiveness actually matters (tests, bidding EV).
+ * actions, but captures are reduced per played card to at most
+ * `captureVariantCap` distinct selections — always any sweep first, then
+ * alternating the next-best by card count and by points until the cap is
+ * filled. Capturing more never leaves an opponent worse off for a fixed
+ * played card — captured points are always non-negative — so the top
+ * selections by those two rankings dominate the rest; the uncapped
+ * enumerator above remains available wherever exhaustiveness actually
+ * matters (tests, bidding EV).
  */
-export function enumerateActionsForSearch(state: GameState, seat: number): PlayAction[] {
+export function enumerateActionsForSearch(
+  state: GameState,
+  seat: number,
+  options: EnumerateForSearchOptions = {},
+): PlayAction[] {
+  const cap = options.captureVariantCap ?? MAX_CAPTURE_VARIANTS_PER_CARD;
   const seatState = state.seats[seat];
   if (state.status === "bidding") return enumerateActions(state, seat);
 
@@ -313,17 +324,23 @@ export function enumerateActionsForSearch(state: GameState, seat: number): PlayA
     if (captures.length > 0) {
       const byCardCount = [...captures].sort(
         (a, b) => capturedItemCount(b) - capturedItemCount(a),
-      )[0];
+      );
       const byPoints = [...captures].sort(
         (a, b) => capturedPoints(state, b) - capturedPoints(state, a),
-      )[0];
+      );
       const sweep = captures.find((a) => isSweepCapture(state, a));
 
       const variants = new Map<string, PlayCapture>();
-      for (const a of [byCardCount, byPoints, sweep].filter((a): a is PlayCapture => !!a)) {
-        variants.set(actionKey(a), a);
+      if (sweep) variants.set(actionKey(sweep), sweep);
+      for (let i = 0; variants.size < cap && (i < byCardCount.length || i < byPoints.length); i++) {
+        if (i < byCardCount.length && variants.size < cap) {
+          variants.set(actionKey(byCardCount[i]), byCardCount[i]);
+        }
+        if (i < byPoints.length && variants.size < cap) {
+          variants.set(actionKey(byPoints[i]), byPoints[i]);
+        }
       }
-      actions.push(...[...variants.values()].slice(0, MAX_CAPTURE_VARIANTS_PER_CARD));
+      actions.push(...[...variants.values()].slice(0, cap));
     }
 
     actions.push(...enumerateBuildsForCard(state, seat, card, cardHandIndex));

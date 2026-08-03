@@ -75,6 +75,7 @@ function runIteration(
   rootPartnership: PartnershipId,
   explorationConstant: number,
   rolloutTemperature: number,
+  captureVariantCap: number | undefined,
   seed: number,
 ): number {
   const { state: detState, nextSeed } = sampleDeterminization(infoSet, seed);
@@ -86,7 +87,7 @@ function runIteration(
   // SELECT + EXPAND
   while (state.status === "playing") {
     const seat = state.turn;
-    const legalActions = enumerateActionsForSearch(state, seat);
+    const legalActions = enumerateActionsForSearch(state, seat, { captureVariantCap });
     for (const action of legalActions) {
       const key = actionKey(action);
       node.availability.set(key, (node.availability.get(key) ?? 0) + 1);
@@ -127,7 +128,7 @@ function runIteration(
   }
 
   // ROLLOUT
-  const rollout = rolloutToRoundEnd(state, seedCursor, rolloutTemperature);
+  const rollout = rolloutToRoundEnd(state, seedCursor, rolloutTemperature, captureVariantCap);
   state = rollout.state;
   seedCursor = rollout.nextSeed;
 
@@ -149,6 +150,8 @@ export interface SearchOptions {
   explorationConstant?: number;
   /** Softmax temperature for the rollout policy (`greedyAction`); 0 makes rollouts deterministic. */
   rolloutTemperature?: number;
+  /** Forwarded to `enumerateActionsForSearch` throughout the tree and rollouts — widening it broadens the capture candidates considered (the Impossible tier's "wider enumeration cap"). */
+  captureVariantCap?: number;
   seed?: number;
 }
 
@@ -199,6 +202,7 @@ export async function search(
         rootPartnership,
         explorationConstant,
         rolloutTemperature,
+        options.captureVariantCap,
         seedCursor,
       );
       iterations++;
