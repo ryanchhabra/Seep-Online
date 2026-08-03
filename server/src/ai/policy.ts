@@ -7,9 +7,13 @@ import {
   type PlayAction,
   type PlayBuild,
 } from "@seep/shared";
+import { applyAction } from "../engine";
 import { nextRandom } from "../engine/rng";
 import { cardValue } from "../engine/utils";
 import { capturedPoints, enumerateActionsForSearch, isSweepCapture } from "./enumerate";
+
+/** Safety net matching the real maximum plies in a round (12 cards x 4 seats, or 12 x 2 active + 12 x 2 reserve in 2-player) — hand sizes always stay synchronized across seats, so a real game never actually reaches this. */
+const MAX_ROLLOUT_PLIES = 48;
 
 const CAPTURE_TIER = 1_000_000;
 const BUILD_TIER = 500_000;
@@ -143,4 +147,38 @@ export function greedyAction(
   }
 
   return softmaxPick(scored, temperature, seed);
+}
+
+/**
+ * Plays a `"playing"`-status state forward with `greedyAction` for every
+ * seat until the round ends (round-over or game-over), for use as an MCTS
+ * rollout (Part 4) or a bidding EV sample (Part 5). Always terminates: a
+ * round is at most 48 plies (see `MAX_ROLLOUT_PLIES`), and every "playing"
+ * state is guaranteed to have a legal action for whoever's turn it is.
+ */
+export function rolloutToRoundEnd(
+  state: GameState,
+  seed: number,
+  temperature = 0,
+): { state: GameState; nextSeed: number } {
+  let current = state;
+  let seedCursor = seed;
+
+  for (let ply = 0; current.status === "playing"; ply++) {
+    if (ply >= MAX_ROLLOUT_PLIES) {
+      throw new Error(
+        "rolloutToRoundEnd: exceeded the maximum possible plies in a round — this indicates a bug (hand sizes should always stay synchronized across seats)",
+      );
+    }
+    const seat = current.turn;
+    const { action, nextSeed } = greedyAction(current, seat, { temperature, seed: seedCursor });
+    seedCursor = nextSeed;
+    const applied = applyAction(current, current.seats[seat].playerId, action);
+    if ("error" in applied) {
+      throw new Error(`rolloutToRoundEnd: greedyAction produced an action the engine rejected: ${applied.error}`);
+    }
+    current = applied;
+  }
+
+  return { state: current, nextSeed: seedCursor };
 }

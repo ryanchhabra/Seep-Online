@@ -10,12 +10,10 @@ import { nextRandom } from "../engine/rng";
 import { buildInfoSet, sampleDeterminization, type InfoSet } from "./belief";
 import { actionKey, enumerateActionsForSearch } from "./enumerate";
 import { evaluate } from "./evaluate";
-import { greedyAction } from "./policy";
+import { rolloutToRoundEnd } from "./policy";
 
 const DEFAULT_EXPLORATION_CONSTANT = Math.SQRT2;
 const DEFAULT_ITERATIONS_PER_CHUNK = 50;
-/** Safety net matching the real maximum plies in a round (12 cards x 4 seats, or 12 x 2 active + 12 x 2 reserve in 2-player) — hand sizes always stay synchronized across seats, so a real game never actually reaches this. */
-const MAX_ROLLOUT_PLIES = 48;
 
 interface TreeNode {
   visits: number;
@@ -129,20 +127,9 @@ function runIteration(
   }
 
   // ROLLOUT
-  for (let ply = 0; state.status === "playing"; ply++) {
-    if (ply >= MAX_ROLLOUT_PLIES) {
-      throw new Error(
-        "ismcts: rollout exceeded the maximum possible plies in a round — this indicates a bug (hand sizes should always stay synchronized across seats)",
-      );
-    }
-    const seat = state.turn;
-    const { action, nextSeed: rolloutSeed } = greedyAction(state, seat, {
-      temperature: rolloutTemperature,
-      seed: seedCursor,
-    });
-    seedCursor = rolloutSeed;
-    state = applyOrThrow(state, state.seats[seat].playerId, action);
-  }
+  const rollout = rolloutToRoundEnd(state, seedCursor, rolloutTemperature);
+  state = rollout.state;
+  seedCursor = rollout.nextSeed;
 
   const reward = evaluate(state, rootPartnership);
   for (const visited of path) {
