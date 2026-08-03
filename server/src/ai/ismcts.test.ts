@@ -42,9 +42,15 @@ async function playRound(
     let action: PlayAction;
     if (searchSeats.includes(seat)) {
       const view = toClientGameState(state, seat);
-      action = await search(view, seat, { ...searchOptions, seed: seed * 31 + policySeed });
+      action = await search(view, seat, {
+        ...searchOptions,
+        seed: seed * 31 + policySeed,
+      });
     } else {
-      const picked = greedyAction(state, seat, { temperature: 0, seed: policySeed });
+      const picked = greedyAction(state, seat, {
+        temperature: 0,
+        seed: policySeed,
+      });
       action = picked.action;
     }
     policySeed += 1;
@@ -80,12 +86,18 @@ describe("search: strength regression", () => {
     const rounds = 10;
 
     for (let seed = 0; seed < rounds; seed++) {
-      const state = await playRound(seed * 7919 + 3, 4, [0, 2], { maxIterations: 150 });
+      const state = await playRound(seed * 7919 + 3, 4, [0, 2], {
+        maxIterations: 150,
+      });
       const roundScores = state.roundScores;
-      if (!roundScores) throw new Error("expected roundScores after a round ended");
+      if (!roundScores)
+        throw new Error("expected roundScores after a round ended");
       searchTotal += roundScores[searchPartnership];
       greedyTotal += roundScores[searchPartnership === 0 ? 1 : 0];
-      if (roundScores[searchPartnership] > roundScores[searchPartnership === 0 ? 1 : 0]) {
+      if (
+        roundScores[searchPartnership] >
+        roundScores[searchPartnership === 0 ? 1 : 0]
+      ) {
         searchRoundWins++;
       }
     }
@@ -102,12 +114,18 @@ describe("search: strength regression", () => {
     const rounds = 10;
 
     for (let seed = 0; seed < rounds; seed++) {
-      const state = await playRound(seed * 104729 + 3, 2, [0], { maxIterations: 150 });
+      const state = await playRound(seed * 104729 + 3, 2, [0], {
+        maxIterations: 150,
+      });
       const roundScores = state.roundScores;
-      if (!roundScores) throw new Error("expected roundScores after a round ended");
+      if (!roundScores)
+        throw new Error("expected roundScores after a round ended");
       searchTotal += roundScores[searchPartnership];
       greedyTotal += roundScores[searchPartnership === 0 ? 1 : 0];
-      if (roundScores[searchPartnership] > roundScores[searchPartnership === 0 ? 1 : 0]) {
+      if (
+        roundScores[searchPartnership] >
+        roundScores[searchPartnership === 0 ? 1 : 0]
+      ) {
         searchRoundWins++;
       }
     }

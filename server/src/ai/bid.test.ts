@@ -11,9 +11,15 @@ describe("chooseBid: correctness against the real engine", () => {
       const bidderSeat = state.turn;
       const view = toClientGameState(state, bidderSeat);
 
-      const value = chooseBid(view, bidderSeat, { samplesPerValue: 4, seed: seed * 13 + 1 });
+      const value = chooseBid(view, bidderSeat, {
+        samplesPerValue: 4,
+        seed: seed * 13 + 1,
+      });
 
-      const result = applyAction(state, state.seats[bidderSeat].playerId, { type: "bid", value });
+      const result = applyAction(state, state.seats[bidderSeat].playerId, {
+        type: "bid",
+        value,
+      });
       expect(result).not.toHaveProperty("error");
     }
   });
@@ -24,9 +30,15 @@ describe("chooseBid: correctness against the real engine", () => {
       const bidderSeat = state.turn;
       const view = toClientGameState(state, bidderSeat);
 
-      const value = chooseBid(view, bidderSeat, { samplesPerValue: 4, seed: seed * 13 + 1 });
+      const value = chooseBid(view, bidderSeat, {
+        samplesPerValue: 4,
+        seed: seed * 13 + 1,
+      });
 
-      const result = applyAction(state, state.seats[bidderSeat].playerId, { type: "bid", value });
+      const result = applyAction(state, state.seats[bidderSeat].playerId, {
+        type: "bid",
+        value,
+      });
       expect(result).not.toHaveProperty("error");
     }
   });
@@ -43,7 +55,12 @@ describe("chooseBid: EV-driven preference", () => {
       seats: [
         makeSeat({
           playerId: "p0",
-          hand: [card("9", "spades"), card("9", "hearts"), card("4", "clubs"), card("J", "diamonds")],
+          hand: [
+            card("9", "spades"),
+            card("9", "hearts"),
+            card("4", "clubs"),
+            card("J", "diamonds"),
+          ],
         }),
         makeSeat({ playerId: "p1", hand: [] }),
         makeSeat({ playerId: "p2", hand: [] }),
@@ -51,7 +68,12 @@ describe("chooseBid: EV-driven preference", () => {
       ],
       floor: [],
       turn: 0,
-      pendingFloorCards: [card("3", "clubs"), card("6", "hearts"), card("7", "clubs"), card("8", "diamonds")],
+      pendingFloorCards: [
+        card("3", "clubs"),
+        card("6", "hearts"),
+        card("7", "clubs"),
+        card("8", "diamonds"),
+      ],
     });
     const view = toClientGameState(state, 0);
 

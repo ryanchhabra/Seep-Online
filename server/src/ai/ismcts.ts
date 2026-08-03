@@ -41,22 +41,38 @@ function newNode(): TreeNode {
   };
 }
 
-function pickRandom<T>(items: T[], seed: number): { item: T; nextSeed: number } {
+function pickRandom<T>(
+  items: T[],
+  seed: number,
+): { item: T; nextSeed: number } {
   const { value, nextSeed } = nextRandom(seed);
   const index = Math.min(items.length - 1, Math.floor(value * items.length));
   return { item: items[index], nextSeed };
 }
 
-function ucb1(child: TreeNode, availabilityCount: number, explorationConstant: number): number {
+function ucb1(
+  child: TreeNode,
+  availabilityCount: number,
+  explorationConstant: number,
+): number {
   if (child.visits === 0) return Number.POSITIVE_INFINITY;
   const mean = child.totalValue / child.visits;
-  return mean + explorationConstant * Math.sqrt(Math.log(availabilityCount) / child.visits);
+  return (
+    mean +
+    explorationConstant * Math.sqrt(Math.log(availabilityCount) / child.visits)
+  );
 }
 
-function applyOrThrow(state: GameState, playerId: string, action: PlayAction): GameState {
+function applyOrThrow(
+  state: GameState,
+  playerId: string,
+  action: PlayAction,
+): GameState {
   const result = applyAction(state, playerId, action);
   if ("error" in result) {
-    throw new Error(`ismcts: enumerator produced an action the engine rejected: ${result.error}`);
+    throw new Error(
+      `ismcts: enumerator produced an action the engine rejected: ${result.error}`,
+    );
   }
   return result;
 }
@@ -94,14 +110,18 @@ function runIteration(
   // SELECT + EXPAND
   while (state.status === "playing") {
     const seat = state.turn;
-    const legalActions = enumerateActionsForSearch(state, seat, { captureVariantCap });
+    const legalActions = enumerateActionsForSearch(state, seat, {
+      captureVariantCap,
+    });
     for (const action of legalActions) {
       const key = actionKey(action);
       node.availability.set(key, (node.availability.get(key) ?? 0) + 1);
       if (!node.actionsByKey.has(key)) node.actionsByKey.set(key, action);
     }
 
-    const untried = legalActions.filter((a) => !node.children.has(actionKey(a)));
+    const untried = legalActions.filter(
+      (a) => !node.children.has(actionKey(a)),
+    );
     if (untried.length > 0) {
       const picked = pickRandom(untried, seedCursor);
       seedCursor = picked.nextSeed;
@@ -120,7 +140,11 @@ function runIteration(
       const key = actionKey(action);
       const child = node.children.get(key);
       if (!child) continue; // unreachable here (untried is empty), but keeps TS happy
-      const score = ucb1(child, node.availability.get(key) ?? 1, explorationConstant);
+      const score = ucb1(
+        child,
+        node.availability.get(key) ?? 1,
+        explorationConstant,
+      );
       if (score > bestScore) {
         bestScore = score;
         bestKey = key;
@@ -135,7 +159,12 @@ function runIteration(
   }
 
   // ROLLOUT
-  const rollout = rolloutToRoundEnd(state, seedCursor, rolloutTemperature, captureVariantCap);
+  const rollout = rolloutToRoundEnd(
+    state,
+    seedCursor,
+    rolloutTemperature,
+    captureVariantCap,
+  );
   state = rollout.state;
   seedCursor = rollout.nextSeed;
 
@@ -189,17 +218,25 @@ export async function searchWithStats(
   if (view.turn !== seat) {
     throw new Error(`ismcts.search: it isn't seat ${seat}'s turn`);
   }
-  if (options.timeBudgetMs === undefined && options.maxIterations === undefined) {
-    throw new Error("ismcts.search: at least one of timeBudgetMs or maxIterations is required");
+  if (
+    options.timeBudgetMs === undefined &&
+    options.maxIterations === undefined
+  ) {
+    throw new Error(
+      "ismcts.search: at least one of timeBudgetMs or maxIterations is required",
+    );
   }
 
   const infoSet = buildInfoSet(view, seat);
   const rootPartnership = partnershipOfSeat(seat, view.playerCount);
-  const explorationConstant = options.explorationConstant ?? DEFAULT_EXPLORATION_CONSTANT;
+  const explorationConstant =
+    options.explorationConstant ?? DEFAULT_EXPLORATION_CONSTANT;
   const rolloutTemperature = options.rolloutTemperature ?? 0;
   const chunkSize = options.iterationsPerChunk ?? DEFAULT_ITERATIONS_PER_CHUNK;
   const deadline =
-    options.timeBudgetMs !== undefined ? Date.now() + options.timeBudgetMs : Number.POSITIVE_INFINITY;
+    options.timeBudgetMs !== undefined
+      ? Date.now() + options.timeBudgetMs
+      : Number.POSITIVE_INFINITY;
   const maxIterations = options.maxIterations ?? Number.POSITIVE_INFINITY;
 
   const root = newNode();
@@ -239,7 +276,9 @@ export async function searchWithStats(
     }
   }
   if (bestKey === null) {
-    throw new Error("ismcts.search: root has no children after search — no legal action found");
+    throw new Error(
+      "ismcts.search: root has no children after search — no legal action found",
+    );
   }
   return { action: root.actionsByKey.get(bestKey)!, iterations, elapsedMs };
 }

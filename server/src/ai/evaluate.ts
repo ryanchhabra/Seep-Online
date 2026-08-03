@@ -1,4 +1,8 @@
-import { BAAZI_LEAD_POINTS, type GameState, type PartnershipId } from "@seep/shared";
+import {
+  BAAZI_LEAD_POINTS,
+  type GameState,
+  type PartnershipId,
+} from "@seep/shared";
 
 function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
@@ -48,5 +52,7 @@ export function evaluate(state: GameState, partnership: PartnershipId): number {
     return clamp(0.5 * diffTerm + 0.5 * leadTerm, -1, 1);
   }
 
-  throw new Error(`evaluate: expected a round-over or game-over state, got "${state.status}"`);
+  throw new Error(
+    `evaluate: expected a round-over or game-over state, got "${state.status}"`,
+  );
 }

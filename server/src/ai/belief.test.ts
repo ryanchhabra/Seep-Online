@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { Card, FloorItem, GameState } from "@seep/shared";
-import { applyAction, createDeck, createGame, dealNewRound, nextRandom } from "../engine";
+import {
+  applyAction,
+  createDeck,
+  createGame,
+  dealNewRound,
+  nextRandom,
+} from "../engine";
 import { cardValue } from "../engine/utils";
 import { toClientGameState } from "../rooms/redact";
 import { enumerateActions } from "./enumerate";
 import { buildInfoSet, sampleDeterminization } from "./belief";
 
-function pickRandom<T>(items: T[], seed: number): { item: T; nextSeed: number } {
+function pickRandom<T>(
+  items: T[],
+  seed: number,
+): { item: T; nextSeed: number } {
   const { value, nextSeed } = nextRandom(seed);
   const index = Math.min(items.length - 1, Math.floor(value * items.length));
   return { item: items[index], nextSeed };
@@ -44,7 +53,8 @@ function reachStateWithOwnedHouse(
         (f) =>
           f.type === "house" &&
           f.house.owners.some(
-            (id) => state.seats.findIndex((s) => s.playerId === id) !== viewerSeat,
+            (id) =>
+              state.seats.findIndex((s) => s.playerId === id) !== viewerSeat,
           ),
       )
     ) {
@@ -63,12 +73,22 @@ function reachStateWithOwnedHouse(
   return null;
 }
 
-function findStateWithOwnedHouse(playerCount: 2 | 4, viewerSeat: number): GameState {
+function findStateWithOwnedHouse(
+  playerCount: 2 | 4,
+  viewerSeat: number,
+): GameState {
   for (let seed = 0; seed < 300; seed++) {
-    const state = reachStateWithOwnedHouse(seed * 104729 + 1, playerCount, viewerSeat, 150);
+    const state = reachStateWithOwnedHouse(
+      seed * 104729 + 1,
+      playerCount,
+      viewerSeat,
+      150,
+    );
     if (state) return state;
   }
-  throw new Error("could not reach a state with an opponent-owned house across 300 seeded games");
+  throw new Error(
+    "could not reach a state with an opponent-owned house across 300 seeded games",
+  );
 }
 
 describe("buildInfoSet + sampleDeterminization", () => {
@@ -83,17 +103,25 @@ describe("buildInfoSet + sampleDeterminization", () => {
       expect(infoSet.houseConstraints.length).toBeGreaterThan(0);
 
       for (let trial = 0; trial < 20; trial++) {
-        const { state: determinized } = sampleDeterminization(infoSet, 1000 + trial);
+        const { state: determinized } = sampleDeterminization(
+          infoSet,
+          1000 + trial,
+        );
 
         const seen = new Map<string, number>();
         for (const seat of determinized.seats) {
-          for (const c of [...seat.hand, ...seat.reserveHand, ...seat.capturedCards]) {
+          for (const c of [
+            ...seat.hand,
+            ...seat.reserveHand,
+            ...seat.capturedCards,
+          ]) {
             seen.set(cardKey(c), (seen.get(cardKey(c)) ?? 0) + 1);
           }
         }
         for (const item of determinized.floor) {
           const cards = item.type === "card" ? [item.card] : item.house.cards;
-          for (const c of cards) seen.set(cardKey(c), (seen.get(cardKey(c)) ?? 0) + 1);
+          for (const c of cards)
+            seen.set(cardKey(c), (seen.get(cardKey(c)) ?? 0) + 1);
         }
 
         // Every card in the deck appears exactly once across the whole state.
@@ -113,10 +141,14 @@ describe("buildInfoSet + sampleDeterminization", () => {
         for (const item of determinized.floor) {
           if (item.type !== "house") continue;
           for (const ownerId of item.house.owners) {
-            const ownerSeat = determinized.seats.findIndex((s) => s.playerId === ownerId);
+            const ownerSeat = determinized.seats.findIndex(
+              (s) => s.playerId === ownerId,
+            );
             if (ownerSeat === viewerSeat) continue;
             expect(
-              determinized.seats[ownerSeat].hand.some((c) => cardValue(c) === item.house.value),
+              determinized.seats[ownerSeat].hand.some(
+                (c) => cardValue(c) === item.house.value,
+              ),
             ).toBe(true);
           }
         }
@@ -124,10 +156,15 @@ describe("buildInfoSet + sampleDeterminization", () => {
         // nextHouseId never collides with an id already on the floor.
         const existingIds = new Set(
           determinized.floor
-            .filter((f): f is Extract<FloorItem, { type: "house" }> => f.type === "house")
+            .filter(
+              (f): f is Extract<FloorItem, { type: "house" }> =>
+                f.type === "house",
+            )
             .map((f) => f.house.id),
         );
-        expect(existingIds.has(`house-${determinized.nextHouseId}`)).toBe(false);
+        expect(existingIds.has(`house-${determinized.nextHouseId}`)).toBe(
+          false,
+        );
       }
     });
   }
@@ -139,10 +176,14 @@ describe("buildInfoSet + sampleDeterminization", () => {
       // resolves, so at this exact moment every other seat's hand is still
       // empty and most of the deck is unseen. buildInfoSet/sampleDetermin-
       // ization must handle this specially (see `deckNotYetDealt`).
-      let state: GameState = dealNewRound(createGame(playerCount, { seed: 999 }));
+      let state: GameState = dealNewRound(
+        createGame(playerCount, { seed: 999 }),
+      );
       const bidderSeat = state.turn;
       const bidValue = cardValue(
-        state.seats[bidderSeat].hand.find((c) => cardValue(c) >= 9 && cardValue(c) <= 13)!,
+        state.seats[bidderSeat].hand.find(
+          (c) => cardValue(c) >= 9 && cardValue(c) <= 13,
+        )!,
       );
       const bidResult = applyAction(state, state.seats[bidderSeat].playerId, {
         type: "bid",
@@ -172,7 +213,11 @@ describe("buildInfoSet + sampleDeterminization", () => {
       // real completeDeal, dealing everyone their full hand correctly.
       const legal = enumerateActions(determinized, bidderSeat);
       expect(legal.length).toBeGreaterThan(0);
-      const played = applyAction(determinized, determinized.seats[bidderSeat].playerId, legal[0]);
+      const played = applyAction(
+        determinized,
+        determinized.seats[bidderSeat].playerId,
+        legal[0],
+      );
       if ("error" in played) throw new Error(played.error);
 
       expect(played.deck.length).toBe(0);
@@ -180,9 +225,18 @@ describe("buildInfoSet + sampleDeterminization", () => {
         expect(seat.hand.length + seat.capturedCards.length).toBeGreaterThan(0);
         expect(seat.reserveHand.length).toBe(playerCount === 2 ? 12 : 0);
       });
-      const totalActive = played.seats.reduce((sum, s) => sum + s.hand.length, 0);
-      const totalCaptured = played.seats.reduce((sum, s) => sum + s.capturedCards.length, 0);
-      const totalReserve = played.seats.reduce((sum, s) => sum + s.reserveHand.length, 0);
+      const totalActive = played.seats.reduce(
+        (sum, s) => sum + s.hand.length,
+        0,
+      );
+      const totalCaptured = played.seats.reduce(
+        (sum, s) => sum + s.capturedCards.length,
+        0,
+      );
+      const totalReserve = played.seats.reduce(
+        (sum, s) => sum + s.reserveHand.length,
+        0,
+      );
       const floorCount = played.floor.reduce(
         (sum, f) => sum + (f.type === "card" ? 1 : f.house.cards.length),
         0,
@@ -210,9 +264,30 @@ describe("buildInfoSet + sampleDeterminization", () => {
           capturedCards: nines, // all four 9s already visible here
           sweepPoints: 0,
         },
-        { playerId: "p1", handCount: 3, hand: null, reserveHandCount: 0, capturedCards: [], sweepPoints: 0 },
-        { playerId: "p2", handCount: 3, hand: null, reserveHandCount: 0, capturedCards: [], sweepPoints: 0 },
-        { playerId: "p3", handCount: 3, hand: null, reserveHandCount: 0, capturedCards: [], sweepPoints: 0 },
+        {
+          playerId: "p1",
+          handCount: 3,
+          hand: null,
+          reserveHandCount: 0,
+          capturedCards: [],
+          sweepPoints: 0,
+        },
+        {
+          playerId: "p2",
+          handCount: 3,
+          hand: null,
+          reserveHandCount: 0,
+          capturedCards: [],
+          sweepPoints: 0,
+        },
+        {
+          playerId: "p3",
+          handCount: 3,
+          hand: null,
+          reserveHandCount: 0,
+          capturedCards: [],
+          sweepPoints: 0,
+        },
       ],
       floor: [
         {
@@ -242,7 +317,10 @@ describe("buildInfoSet + sampleDeterminization", () => {
     // Trim unseen cards down to exactly the 9 needed to fill those slots so
     // the deal is otherwise fully consistent — only the 9-value constraint
     // itself is unsatisfiable.
-    const trimmed = { ...infoSet, unseenCards: infoSet.unseenCards.slice(0, 9) };
+    const trimmed = {
+      ...infoSet,
+      unseenCards: infoSet.unseenCards.slice(0, 9),
+    };
 
     expect(() => sampleDeterminization(trimmed, 42)).not.toThrow();
     const { state } = sampleDeterminization(trimmed, 42);

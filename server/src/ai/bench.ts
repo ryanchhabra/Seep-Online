@@ -29,7 +29,10 @@ function isDifficulty(x: string): x is Difficulty {
   return (DIFFICULTIES as string[]).includes(x);
 }
 
-function pickRandom<T>(items: T[], seed: number): { item: T; nextSeed: number } {
+function pickRandom<T>(
+  items: T[],
+  seed: number,
+): { item: T; nextSeed: number } {
   const { value, nextSeed } = nextRandom(seed);
   const index = Math.min(items.length - 1, Math.floor(value * items.length));
   return { item: items[index], nextSeed };
@@ -73,11 +76,18 @@ async function playRound(
     const seat = state.turn;
     const isPartnershipA = playerCount === 4 ? seat % 2 === 0 : seat === 0;
     const player = isPartnershipA ? playerA : playerB;
-    const { action, nextSeed } = await playerAction(state, seat, player, rngSeed);
+    const { action, nextSeed } = await playerAction(
+      state,
+      seat,
+      player,
+      rngSeed,
+    );
     rngSeed = nextSeed;
     const result = applyAction(state, state.seats[seat].playerId, action);
     if ("error" in result) {
-      throw new Error(`bench: engine rejected an action from ${player}: ${result.error}`);
+      throw new Error(
+        `bench: engine rejected an action from ${player}: ${result.error}`,
+      );
     }
     state = result;
   }
@@ -103,9 +113,21 @@ async function playMatch(
   playerB: BenchPlayer,
   rounds: number,
 ): Promise<MatchResult> {
-  const result: MatchResult = { rounds, winsA: 0, winsB: 0, ties: 0, totalScoreA: 0, totalScoreB: 0 };
+  const result: MatchResult = {
+    rounds,
+    winsA: 0,
+    winsB: 0,
+    ties: 0,
+    totalScoreA: 0,
+    totalScoreB: 0,
+  };
   for (let i = 0; i < rounds; i++) {
-    const { scoreA, scoreB } = await playRound(seedBase + i * 104729, playerCount, playerA, playerB);
+    const { scoreA, scoreB } = await playRound(
+      seedBase + i * 104729,
+      playerCount,
+      playerA,
+      playerB,
+    );
     result.totalScoreA += scoreA;
     result.totalScoreB += scoreB;
     if (scoreA > scoreB) result.winsA++;
@@ -115,7 +137,11 @@ async function playMatch(
   return result;
 }
 
-function formatMatch(label: string, playerCount: 2 | 4, result: MatchResult): string {
+function formatMatch(
+  label: string,
+  playerCount: 2 | 4,
+  result: MatchResult,
+): string {
   const meanA = (result.totalScoreA / result.rounds).toFixed(1);
   const meanB = (result.totalScoreB / result.rounds).toFixed(1);
   return (
@@ -131,14 +157,24 @@ function formatMatch(label: string, playerCount: 2 | 4, result: MatchResult): st
  * search-based tier's real configured budget. Easy never searches, so it
  * has no throughput to report.
  */
-async function measurePlayoutsPerSecond(difficulty: Difficulty, playerCount: 2 | 4): Promise<number | null> {
+async function measurePlayoutsPerSecond(
+  difficulty: Difficulty,
+  playerCount: 2 | 4,
+): Promise<number | null> {
   const config = TIER_CONFIG[difficulty];
   if (config.playTimeBudgetMs === undefined) return null;
 
-  let state: GameState = dealNewRound(createGame(playerCount, { seed: 424242 }));
+  let state: GameState = dealNewRound(
+    createGame(playerCount, { seed: 424242 }),
+  );
   const bidderSeat = state.turn;
-  const bidValue = Math.max(...state.seats[bidderSeat].hand.map(cardValue).filter((v) => v >= 9));
-  const bidResult = applyAction(state, state.seats[bidderSeat].playerId, { type: "bid", value: bidValue });
+  const bidValue = Math.max(
+    ...state.seats[bidderSeat].hand.map(cardValue).filter((v) => v >= 9),
+  );
+  const bidResult = applyAction(state, state.seats[bidderSeat].playerId, {
+    type: "bid",
+    value: bidValue,
+  });
   if ("error" in bidResult) throw new Error(bidResult.error);
   state = bidResult;
 
@@ -153,8 +189,12 @@ async function measurePlayoutsPerSecond(difficulty: Difficulty, playerCount: 2 |
 }
 
 async function runLadder(): Promise<void> {
-  console.log("No tier arguments given — running the default ladder + throughput report.");
-  console.log("Usage: tsx src/ai/bench.ts <tierA> <tierB> [rounds] [players]\n");
+  console.log(
+    "No tier arguments given — running the default ladder + throughput report.",
+  );
+  console.log(
+    "Usage: tsx src/ai/bench.ts <tierA> <tierB> [rounds] [players]\n",
+  );
 
   const ladder: [BenchPlayer, BenchPlayer][] = [
     ["easy", "random"],
@@ -173,18 +213,26 @@ async function runLadder(): Promise<void> {
   for (const tier of ["medium", "hard", "impossible"] as Difficulty[]) {
     for (const playerCount of [4, 2] as const) {
       const pps = await measurePlayoutsPerSecond(tier, playerCount);
-      console.log(`  ${tier.padEnd(11)} (${playerCount}p): ${pps === null ? "n/a" : `${pps.toFixed(0)} playouts/sec`}`);
+      console.log(
+        `  ${tier.padEnd(11)} (${playerCount}p): ${pps === null ? "n/a" : `${pps.toFixed(0)} playouts/sec`}`,
+      );
     }
   }
 }
 
-async function runHeadToHead(playerA: BenchPlayer, playerB: BenchPlayer, rounds: number, playerCount: 2 | 4) {
+async function runHeadToHead(
+  playerA: BenchPlayer,
+  playerB: BenchPlayer,
+  rounds: number,
+  playerCount: 2 | 4,
+) {
   const result = await playMatch(1, playerCount, playerA, playerB, rounds);
   console.log(formatMatch(`${playerA} vs ${playerB}`, playerCount, result));
 
   if (isDifficulty(playerA)) {
     const pps = await measurePlayoutsPerSecond(playerA, playerCount);
-    if (pps !== null) console.log(`${playerA} throughput: ${pps.toFixed(0)} playouts/sec`);
+    if (pps !== null)
+      console.log(`${playerA} throughput: ${pps.toFixed(0)} playouts/sec`);
   }
 }
 
@@ -196,7 +244,8 @@ async function main(): Promise<void> {
   }
 
   const [rawA, rawB, roundsArg, playersArg] = args;
-  const isBenchPlayer = (x: string | undefined): x is BenchPlayer => x !== undefined && (x === "random" || isDifficulty(x));
+  const isBenchPlayer = (x: string | undefined): x is BenchPlayer =>
+    x !== undefined && (x === "random" || isDifficulty(x));
   if (!isBenchPlayer(rawA) || !isBenchPlayer(rawB)) {
     throw new Error(
       `bench: tierA/tierB must be one of ${[...DIFFICULTIES, "random"].join(", ")} (got "${rawA}", "${rawB}")`,

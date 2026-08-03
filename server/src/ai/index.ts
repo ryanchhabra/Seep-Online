@@ -1,4 +1,10 @@
-import type { Card, ClientGameState, GameState, PlayAction, Seat } from "@seep/shared";
+import type {
+  Card,
+  ClientGameState,
+  GameState,
+  PlayAction,
+  Seat,
+} from "@seep/shared";
 import { cardValue } from "../engine/utils";
 import { nextHouseIdAfter } from "./belief";
 import { chooseBid } from "./bid";
@@ -37,13 +43,25 @@ export interface TierConfig {
 export const TIER_CONFIG: Record<Difficulty, TierConfig> = {
   easy: { temperature: 1.5, bidSamples: 0 },
   medium: { playTimeBudgetMs: 250, temperature: 0.3, bidSamples: 20 },
-  hard: { playTimeBudgetMs: 1000, temperature: 0, captureVariantCap: 5, bidSamples: 50 },
-  impossible: { playTimeBudgetMs: 2500, temperature: 0, captureVariantCap: 10, bidSamples: 100 },
+  hard: {
+    playTimeBudgetMs: 1000,
+    temperature: 0,
+    captureVariantCap: 5,
+    bidSamples: 50,
+  },
+  impossible: {
+    playTimeBudgetMs: 2500,
+    temperature: 0,
+    captureVariantCap: 10,
+    bidSamples: 100,
+  },
 };
 
 /** Easy's bidding is a static heuristic, not a search — "no search, instant" per the tier table. */
 function easyBidValue(hand: Card[]): number {
-  const values = hand.map(cardValue).filter((v) => v >= MIN_BID_VALUE && v <= MAX_BID_VALUE);
+  const values = hand
+    .map(cardValue)
+    .filter((v) => v >= MIN_BID_VALUE && v <= MAX_BID_VALUE);
   return Math.max(...values);
 }
 
@@ -131,7 +149,9 @@ export async function chooseAction(
   }
 
   if (view.status !== "playing") {
-    throw new Error(`chooseAction: expected status "playing" or "bidding", got "${view.status}"`);
+    throw new Error(
+      `chooseAction: expected status "playing" or "bidding", got "${view.status}"`,
+    );
   }
 
   if (difficulty === "easy") {

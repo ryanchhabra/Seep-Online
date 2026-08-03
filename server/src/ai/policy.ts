@@ -10,7 +10,11 @@ import {
 import { applyAction } from "../engine";
 import { nextRandom } from "../engine/rng";
 import { cardValue } from "../engine/utils";
-import { capturedPoints, enumerateActionsForSearch, isSweepCapture } from "./enumerate";
+import {
+  capturedPoints,
+  enumerateActionsForSearch,
+  isSweepCapture,
+} from "./enumerate";
 
 /** Safety net matching the real maximum plies in a round (12 cards x 4 seats, or 12 x 2 active + 12 x 2 reserve in 2-player) — hand sizes always stay synchronized across seats, so a real game never actually reaches this. */
 const MAX_ROLLOUT_PLIES = 48;
@@ -27,7 +31,9 @@ const CEMENT_OWN_QUALITY = 150;
 const CEMENT_OPPONENT_QUALITY = 20;
 
 function findHouse(state: GameState, houseId: string): House | null {
-  const item = state.floor.find((f) => f.type === "house" && f.house.id === houseId);
+  const item = state.floor.find(
+    (f) => f.type === "house" && f.house.id === houseId,
+  );
   return item && item.type === "house" ? item.house : null;
 }
 
@@ -48,7 +54,11 @@ function seatOfPlayer(state: GameState, playerId: string): number {
  * since it grows a pile that mostly benefits them if it's cemented but
  * still gives you no better claim on it if you're not already an owner.
  */
-function buildQuality(state: GameState, seat: number, action: PlayBuild): number | null {
+function buildQuality(
+  state: GameState,
+  seat: number,
+  action: PlayBuild,
+): number | null {
   if (!action.targetHouseId) return NEW_HOUSE_QUALITY;
 
   const target = findHouse(state, action.targetHouseId);
@@ -72,7 +82,11 @@ function dropSafety(card: Card): number {
   return -(cardValue(card) + cardScoreValue(card) * 3);
 }
 
-function desirability(state: GameState, seat: number, action: PlayAction): number | null {
+function desirability(
+  state: GameState,
+  seat: number,
+  action: PlayAction,
+): number | null {
   switch (action.type) {
     case "capture": {
       const sweep = isSweepCapture(state, action) ? SWEEP_BONUS : 0;
@@ -95,7 +109,9 @@ function softmaxPick(
   seed: number,
 ): { action: PlayAction; nextSeed: number } {
   const maxScore = Math.max(...candidates.map((c) => c.score));
-  const weights = candidates.map((c) => Math.exp((c.score - maxScore) / temperature));
+  const weights = candidates.map((c) =>
+    Math.exp((c.score - maxScore) / temperature),
+  );
   const total = weights.reduce((a, b) => a + b, 0);
   const { value, nextSeed } = nextRandom(seed);
   let threshold = value * total;
@@ -129,18 +145,26 @@ export function greedyAction(
   options: GreedyActionOptions = {},
 ): { action: PlayAction; nextSeed: number } {
   if (state.status !== "playing") {
-    throw new Error(`greedyAction requires status "playing", got "${state.status}"`);
+    throw new Error(
+      `greedyAction requires status "playing", got "${state.status}"`,
+    );
   }
 
   const temperature = options.temperature ?? 0;
   const seed = options.seed ?? 1;
 
-  const scored = enumerateActionsForSearch(state, seat, { captureVariantCap: options.captureVariantCap })
+  const scored = enumerateActionsForSearch(state, seat, {
+    captureVariantCap: options.captureVariantCap,
+  })
     .map((action) => ({ action, score: desirability(state, seat, action) }))
-    .filter((x): x is { action: PlayAction; score: number } => x.score !== null);
+    .filter(
+      (x): x is { action: PlayAction; score: number } => x.score !== null,
+    );
 
   if (scored.length === 0) {
-    throw new Error("greedyAction: no legal action available (empty hand or a bug in enumerate.ts)");
+    throw new Error(
+      "greedyAction: no legal action available (empty hand or a bug in enumerate.ts)",
+    );
   }
 
   if (temperature <= 0) {
@@ -174,11 +198,17 @@ export function rolloutToRoundEnd(
       );
     }
     const seat = current.turn;
-    const { action, nextSeed } = greedyAction(current, seat, { temperature, seed: seedCursor, captureVariantCap });
+    const { action, nextSeed } = greedyAction(current, seat, {
+      temperature,
+      seed: seedCursor,
+      captureVariantCap,
+    });
     seedCursor = nextSeed;
     const applied = applyAction(current, current.seats[seat].playerId, action);
     if ("error" in applied) {
-      throw new Error(`rolloutToRoundEnd: greedyAction produced an action the engine rejected: ${applied.error}`);
+      throw new Error(
+        `rolloutToRoundEnd: greedyAction produced an action the engine rejected: ${applied.error}`,
+      );
     }
     current = applied;
   }

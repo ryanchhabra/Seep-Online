@@ -90,17 +90,29 @@ export interface ChooseBidOptions {
  * populated (the same redacted shape a real client gets) — the bid is
  * chosen blind, off the raw 4-card hand alone.
  */
-export function chooseBid(view: ClientGameState, seat: number, options: ChooseBidOptions): number {
+export function chooseBid(
+  view: ClientGameState,
+  seat: number,
+  options: ChooseBidOptions,
+): number {
   if (view.status !== "bidding") {
-    throw new Error(`chooseBid requires status "bidding", got "${view.status}"`);
+    throw new Error(
+      `chooseBid requires status "bidding", got "${view.status}"`,
+    );
   }
   const ownHand = view.seats[seat].hand;
   if (!ownHand) {
-    throw new Error("chooseBid requires a ClientGameState built with this viewer's own seat (hand is null)");
+    throw new Error(
+      "chooseBid requires a ClientGameState built with this viewer's own seat (hand is null)",
+    );
   }
 
   const candidateValues = [
-    ...new Set(ownHand.map(cardValue).filter((v) => v >= MIN_BID_VALUE && v <= MAX_BID_VALUE)),
+    ...new Set(
+      ownHand
+        .map(cardValue)
+        .filter((v) => v >= MIN_BID_VALUE && v <= MAX_BID_VALUE),
+    ),
   ].sort((a, b) => a - b);
   if (candidateValues.length === 0) {
     throw new Error("chooseBid: no card in hand can back a legal bid (9-13)");
@@ -119,12 +131,22 @@ export function chooseBid(view: ClientGameState, seat: number, options: ChooseBi
       const world = sampleOpeningWorld(view, seat, ownHand, seedCursor);
       seedCursor = world.nextSeed;
 
-      const bidResult = applyAction(world.state, playerId, { type: "bid", value });
+      const bidResult = applyAction(world.state, playerId, {
+        type: "bid",
+        value,
+      });
       if ("error" in bidResult) {
-        throw new Error(`chooseBid: sampled bid rejected by the engine: ${bidResult.error}`);
+        throw new Error(
+          `chooseBid: sampled bid rejected by the engine: ${bidResult.error}`,
+        );
       }
 
-      const rollout = rolloutToRoundEnd(bidResult, seedCursor, 0, options.captureVariantCap);
+      const rollout = rolloutToRoundEnd(
+        bidResult,
+        seedCursor,
+        0,
+        options.captureVariantCap,
+      );
       seedCursor = rollout.nextSeed;
       total += evaluate(rollout.state, partnership);
     }

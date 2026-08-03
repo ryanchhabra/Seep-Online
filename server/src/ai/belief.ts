@@ -60,7 +60,9 @@ export interface InfoSet {
  */
 export function buildInfoSet(view: ClientGameState, seat: number): InfoSet {
   if (view.status !== "playing") {
-    throw new Error(`buildInfoSet requires status "playing", got "${view.status}"`);
+    throw new Error(
+      `buildInfoSet requires status "playing", got "${view.status}"`,
+    );
   }
   const ownHand = view.seats[seat].hand;
   if (!ownHand) {
@@ -131,7 +133,11 @@ interface DealResult {
   reserveHands: Card[][];
 }
 
-function tryDeal(infoSet: InfoSet, shuffledUnseen: Card[], enforceConstraints: boolean): DealResult | null {
+function tryDeal(
+  infoSet: InfoSet,
+  shuffledUnseen: Card[],
+  enforceConstraints: boolean,
+): DealResult | null {
   const seatCount = infoSet.view.seats.length;
   const remaining = shuffledUnseen.slice();
   const activeHands: Card[][] = Array.from({ length: seatCount }, () => []);
@@ -209,14 +215,23 @@ export function sampleDeterminization(
       capturedCards: s.capturedCards,
       sweepPoints: s.sweepPoints,
     }));
-    const state: GameState = { ...baseStateFields(infoSet), seats, deck: shuffled, rngSeed: nextSeed };
+    const state: GameState = {
+      ...baseStateFields(infoSet),
+      seats,
+      deck: shuffled,
+      rngSeed: nextSeed,
+    };
     return { state, nextSeed };
   }
 
   let currentSeed = seed;
   let dealt: DealResult | null = null;
 
-  for (let attempt = 0; attempt < MAX_CONSTRAINED_DEAL_ATTEMPTS && !dealt; attempt++) {
+  for (
+    let attempt = 0;
+    attempt < MAX_CONSTRAINED_DEAL_ATTEMPTS && !dealt;
+    attempt++
+  ) {
     const shuffledResult = shuffle(infoSet.unseenCards, currentSeed);
     currentSeed = shuffledResult.nextSeed;
     dealt = tryDeal(infoSet, shuffledResult.shuffled, true);
@@ -227,7 +242,9 @@ export function sampleDeterminization(
     dealt = tryDeal(infoSet, shuffledResult.shuffled, false);
   }
   if (!dealt) {
-    throw new Error("sampleDeterminization: unable to deal unseen cards into known slot sizes");
+    throw new Error(
+      "sampleDeterminization: unable to deal unseen cards into known slot sizes",
+    );
   }
   const { activeHands, reserveHands } = dealt;
 
@@ -239,7 +256,12 @@ export function sampleDeterminization(
     sweepPoints: s.sweepPoints,
   }));
 
-  const state: GameState = { ...baseStateFields(infoSet), seats, deck: [], rngSeed: currentSeed };
+  const state: GameState = {
+    ...baseStateFields(infoSet),
+    seats,
+    deck: [],
+    rngSeed: currentSeed,
+  };
 
   return { state, nextSeed: currentSeed };
 }

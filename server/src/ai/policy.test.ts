@@ -5,7 +5,10 @@ import { card, makeSeat, makeState } from "../engine/test-helpers";
 import { cardValue } from "../engine/utils";
 import { greedyAction } from "./policy";
 
-function pickRandom<T>(items: T[], seed: number): { item: T; nextSeed: number } {
+function pickRandom<T>(
+  items: T[],
+  seed: number,
+): { item: T; nextSeed: number } {
   const { value, nextSeed } = nextRandom(seed);
   const index = Math.min(items.length - 1, Math.floor(value * items.length));
   return { item: items[index], nextSeed };
@@ -35,17 +38,25 @@ function playRandomGame(
       // Bidding has its own decision logic (Part 5); here just pick any
       // legal bid to keep the game moving through greedyAction's territory.
       const { item, nextSeed } = pickRandom(
-        state.seats[seat].hand.filter((c) => cardValue(c) >= 9 && cardValue(c) <= 13),
+        state.seats[seat].hand.filter(
+          (c) => cardValue(c) >= 9 && cardValue(c) <= 13,
+        ),
         bidRngSeed,
       );
       bidRngSeed = nextSeed;
-      const next = applyAction(state, playerId, { type: "bid", value: cardValue(item) });
+      const next = applyAction(state, playerId, {
+        type: "bid",
+        value: cardValue(item),
+      });
       if ("error" in next) throw new Error(next.error);
       state = next;
       continue;
     }
 
-    const { action, nextSeed } = greedyAction(state, seat, { temperature, seed: policySeed });
+    const { action, nextSeed } = greedyAction(state, seat, {
+      temperature,
+      seed: policySeed,
+    });
     policySeed = nextSeed;
     const next = applyAction(state, playerId, action);
     if ("error" in next) throw new Error(next.error);
@@ -74,7 +85,10 @@ describe("greedyAction: ranking behavior", () => {
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("5", "hearts"), card("2", "clubs")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("5", "hearts"), card("2", "clubs")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p3", hand: [card("2", "diamonds")] }),
@@ -91,7 +105,10 @@ describe("greedyAction: ranking behavior", () => {
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("A", "clubs"), card("3", "diamonds")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("A", "clubs"), card("3", "diamonds")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p3", hand: [card("2", "diamonds")] }),
@@ -108,8 +125,12 @@ describe("greedyAction: ranking behavior", () => {
     const { action } = greedyAction(state, 0);
     if (action.type !== "capture") throw new Error("expected a capture");
     expect(action.card).toEqual(card("3", "diamonds"));
-    expect(action.looseCards.sort((a, b) => a.rank.localeCompare(b.rank))).toEqual(
-      [card("2", "hearts"), card("A", "spades")].sort((a, b) => a.rank.localeCompare(b.rank)),
+    expect(
+      action.looseCards.sort((a, b) => a.rank.localeCompare(b.rank)),
+    ).toEqual(
+      [card("2", "hearts"), card("A", "spades")].sort((a, b) =>
+        a.rank.localeCompare(b.rank),
+      ),
     );
   });
 
@@ -117,7 +138,10 @@ describe("greedyAction: ranking behavior", () => {
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("4", "diamonds"), card("6", "spades")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("4", "diamonds"), card("6", "spades")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "diamonds")] }), // p0's partner (seats 0 and 2)
         makeSeat({ playerId: "p3", hand: [card("2", "diamonds")] }),
@@ -148,7 +172,10 @@ describe("greedyAction: ranking behavior", () => {
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("3", "spades"), card("Q", "hearts")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("3", "spades"), card("Q", "hearts")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "diamonds")] }), // p0's partner
         makeSeat({ playerId: "p3", hand: [card("2", "diamonds")] }),
@@ -178,7 +205,10 @@ describe("greedyAction: ranking behavior", () => {
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("Q", "clubs"), card("2", "hearts")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("Q", "clubs"), card("2", "hearts")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "diamonds")] }),
         makeSeat({ playerId: "p3", hand: [card("2", "diamonds")] }),

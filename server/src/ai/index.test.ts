@@ -13,10 +13,15 @@ function biddingFixture(seed: number, playerCount: 2 | 4): GameState {
 function playingFixture(seed: number, playerCount: 2 | 4): GameState {
   const state = biddingFixture(seed, playerCount);
   const bidderSeat = state.turn;
-  const value = Math.max(...state.seats[bidderSeat].hand.map(cardValue).filter((v) => v >= 9));
+  const value = Math.max(
+    ...state.seats[bidderSeat].hand.map(cardValue).filter((v) => v >= 9),
+  );
   // Resolve the bid so the forced-opening decision's status is "playing"
   // with pendingBidValue set — the trickiest case (deck not fully dealt).
-  const bidResult = applyAction(state, state.seats[bidderSeat].playerId, { type: "bid", value });
+  const bidResult = applyAction(state, state.seats[bidderSeat].playerId, {
+    type: "bid",
+    value,
+  });
   if ("error" in bidResult) throw new Error(bidResult.error);
   return bidResult;
 }
@@ -66,7 +71,8 @@ describe("chooseAction: full round end-to-end (cheap tiers)", () => {
     let moves = 0;
 
     while (state.status === "bidding" || state.status === "playing") {
-      if (moves++ > 80) throw new Error("round didn't terminate within a sane number of moves");
+      if (moves++ > 80)
+        throw new Error("round didn't terminate within a sane number of moves");
       const seat = state.turn;
       const difficulty: Difficulty = seat % 2 === 0 ? "easy" : "medium";
       const view = toClientGameState(state, seat);
@@ -87,7 +93,8 @@ describe("chooseAction: full round end-to-end (cheap tiers)", () => {
     let moves = 0;
 
     while (state.status === "bidding" || state.status === "playing") {
-      if (moves++ > 80) throw new Error("round didn't terminate within a sane number of moves");
+      if (moves++ > 80)
+        throw new Error("round didn't terminate within a sane number of moves");
       const seat = state.turn;
       const difficulty: Difficulty = seat === 0 ? "easy" : "medium";
       const view = toClientGameState(state, seat);

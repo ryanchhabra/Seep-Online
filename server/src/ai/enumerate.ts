@@ -78,7 +78,10 @@ function allSummingSubsets(cards: Card[], target: number): number[][] {
 }
 
 /** Same as `allSummingSubsets`, but a `target` of 0 yields the single empty subset (used by builds, where the loose-card contribution can legally be empty). */
-function allSummingSubsetsAllowEmpty(cards: Card[], target: number): number[][] {
+function allSummingSubsetsAllowEmpty(
+  cards: Card[],
+  target: number,
+): number[][] {
   if (target === 0) return [[]];
   if (target < 0) return [];
   return allSummingSubsets(cards, target);
@@ -91,7 +94,10 @@ function allSummingSubsetsAllowEmpty(cards: Card[], target: number): number[][] 
  * exactly by construction (no leftover cards are ever included, since every
  * chosen atom fully accounts for its own cards).
  */
-function allCaptureLooseSelections(looseCards: Card[], target: number): number[][] {
+function allCaptureLooseSelections(
+  looseCards: Card[],
+  target: number,
+): number[][] {
   const atoms = allSummingSubsets(looseCards, target);
   const atomMasks = atoms.map((a) => a.reduce((m, i) => m | (1 << i), 0));
   const seen = new Set<number>();
@@ -120,7 +126,11 @@ function seatOfPlayer(state: GameState, playerId: string): number {
   return state.seats.findIndex((s) => s.playerId === playerId);
 }
 
-function sameTeam(state: GameState, playerIdA: string, playerIdB: string): boolean {
+function sameTeam(
+  state: GameState,
+  playerIdA: string,
+  playerIdB: string,
+): boolean {
   const seatA = seatOfPlayer(state, playerIdA);
   const seatB = seatOfPlayer(state, playerIdB);
   return (
@@ -142,7 +152,11 @@ function cementMustRetainCard(
   return !partnerAlreadyOwns;
 }
 
-function handRetains(hand: Card[], excludeIndex: number, value: number): boolean {
+function handRetains(
+  hand: Card[],
+  excludeIndex: number,
+  value: number,
+): boolean {
   return hand.some((c, i) => i !== excludeIndex && cardValue(c) === value);
 }
 
@@ -154,18 +168,28 @@ export function capturedItemCount(action: PlayCapture): number {
 /** Total `cardScoreValue` of everything a capture would take (excludes the played card itself, which every candidate captures equally). */
 export function capturedPoints(state: GameState, action: PlayCapture): number {
   const houseCardPoints = action.houseIds.reduce((sum, houseId) => {
-    const item = state.floor.find((f) => f.type === "house" && f.house.id === houseId);
+    const item = state.floor.find(
+      (f) => f.type === "house" && f.house.id === houseId,
+    );
     return (
-      sum + (item && item.type === "house" ? item.house.cards.reduce((s, c) => s + cardScoreValue(c), 0) : 0)
+      sum +
+      (item && item.type === "house"
+        ? item.house.cards.reduce((s, c) => s + cardScoreValue(c), 0)
+        : 0)
     );
   }, 0);
-  const looseCardPoints = action.looseCards.reduce((s, c) => s + cardScoreValue(c), 0);
+  const looseCardPoints = action.looseCards.reduce(
+    (s, c) => s + cardScoreValue(c),
+    0,
+  );
   return houseCardPoints + looseCardPoints;
 }
 
 /** Whether this capture would clear the floor entirely. */
 export function isSweepCapture(state: GameState, action: PlayCapture): boolean {
-  return state.floor.length > 0 && capturedItemCount(action) === state.floor.length;
+  return (
+    state.floor.length > 0 && capturedItemCount(action) === state.floor.length
+  );
 }
 
 function enumerateCapturesForCard(state: GameState, card: Card): PlayCapture[] {
@@ -176,7 +200,10 @@ function enumerateCapturesForCard(state: GameState, card: Card): PlayCapture[] {
       f.type === "house" && f.house.value === playedValue,
   );
 
-  const looseSelections: number[][] = [[], ...allCaptureLooseSelections(loose, playedValue)];
+  const looseSelections: number[][] = [
+    [],
+    ...allCaptureLooseSelections(loose, playedValue),
+  ];
   const houseOptions: (House | null)[] = matchingHouse
     ? [null, matchingHouse.house]
     : [null];
@@ -208,7 +235,11 @@ function enumerateBuildsForCard(
   const actions: PlayBuild[] = [];
 
   // New house: any non-empty loose subset bringing the total to 9-13.
-  for (let declaredValue = MIN_HOUSE_VALUE; declaredValue <= MAX_HOUSE_VALUE; declaredValue++) {
+  for (
+    let declaredValue = MIN_HOUSE_VALUE;
+    declaredValue <= MAX_HOUSE_VALUE;
+    declaredValue++
+  ) {
     const needed = declaredValue - cardValue(card);
     if (needed <= 0) continue;
     for (const subset of allSummingSubsets(loose, needed)) {
@@ -227,8 +258,16 @@ function enumerateBuildsForCard(
     if (cementNeeded >= 0) {
       for (const subset of allSummingSubsetsAllowEmpty(loose, cementNeeded)) {
         const floorCards = subset.map((i) => loose[i]);
-        const mustRetain = cementMustRetainCard(state, seatState.playerId, house.owners);
-        if (mustRetain && !handRetains(seatState.hand, cardHandIndex, house.value)) continue;
+        const mustRetain = cementMustRetainCard(
+          state,
+          seatState.playerId,
+          house.owners,
+        );
+        if (
+          mustRetain &&
+          !handRetains(seatState.hand, cardHandIndex, house.value)
+        )
+          continue;
         actions.push({
           type: "build",
           card,
@@ -242,7 +281,10 @@ function enumerateBuildsForCard(
     // Break: only a non-cemented house you don't already own, single hand card, no floor cards.
     if (!house.cemented && !house.owners.includes(seatState.playerId)) {
       const brokenValue = house.value + cardValue(card);
-      if (brokenValue <= MAX_HOUSE_VALUE && handRetains(handAfterPlay, -1, brokenValue)) {
+      if (
+        brokenValue <= MAX_HOUSE_VALUE &&
+        handRetains(handAfterPlay, -1, brokenValue)
+      ) {
         actions.push({
           type: "build",
           card,
@@ -272,12 +314,17 @@ export function enumerateActions(state: GameState, seat: number): PlayAction[] {
       const v = cardValue(c);
       if (v >= MIN_BID_VALUE && v <= MAX_BID_VALUE) values.add(v);
     }
-    return [...values].sort((a, b) => a - b).map((value) => ({ type: "bid", value }));
+    return [...values]
+      .sort((a, b) => a - b)
+      .map((value) => ({ type: "bid", value }));
   }
 
   const actions: PlayAction[] = [];
   seatState.hand.forEach((card, cardHandIndex) => {
-    if (state.pendingBidValue !== null && cardValue(card) !== state.pendingBidValue) {
+    if (
+      state.pendingBidValue !== null &&
+      cardValue(card) !== state.pendingBidValue
+    ) {
       return;
     }
     actions.push(...enumerateCapturesForCard(state, card));
@@ -317,7 +364,10 @@ export function enumerateActionsForSearch(
   const actions: PlayAction[] = [];
 
   seatState.hand.forEach((card, cardHandIndex) => {
-    if (state.pendingBidValue !== null && cardValue(card) !== state.pendingBidValue) {
+    if (
+      state.pendingBidValue !== null &&
+      cardValue(card) !== state.pendingBidValue
+    ) {
       return;
     }
     const captures = enumerateCapturesForCard(state, card);
@@ -332,7 +382,11 @@ export function enumerateActionsForSearch(
 
       const variants = new Map<string, PlayCapture>();
       if (sweep) variants.set(actionKey(sweep), sweep);
-      for (let i = 0; variants.size < cap && (i < byCardCount.length || i < byPoints.length); i++) {
+      for (
+        let i = 0;
+        variants.size < cap && (i < byCardCount.length || i < byPoints.length);
+        i++
+      ) {
         if (i < byCardCount.length && variants.size < cap) {
           variants.set(actionKey(byCardCount[i]), byCardCount[i]);
         }

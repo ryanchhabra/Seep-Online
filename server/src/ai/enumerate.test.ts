@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Card, FloorItem, GameState, PlayAction } from "@seep/shared";
 import { applyAction, createGame, dealNewRound, nextRandom } from "../engine";
 import { card, makeSeat, makeState } from "../engine/test-helpers";
-import { actionKey, enumerateActions, enumerateActionsForSearch } from "./enumerate";
+import {
+  actionKey,
+  enumerateActions,
+  enumerateActionsForSearch,
+} from "./enumerate";
 
 // --- Part (a): many seeded random self-play games, driven entirely by the
 // enumerator's own output. Every action it produces must be accepted by the
@@ -10,13 +14,20 @@ import { actionKey, enumerateActions, enumerateActionsForSearch } from "./enumer
 // turn. This is the load-bearing correctness net for everything the search
 // (Part 4) will later build on top of enumerate.ts.
 
-function pickRandom<T>(items: T[], seed: number): { item: T; nextSeed: number } {
+function pickRandom<T>(
+  items: T[],
+  seed: number,
+): { item: T; nextSeed: number } {
   const { value, nextSeed } = nextRandom(seed);
   const index = Math.min(items.length - 1, Math.floor(value * items.length));
   return { item: items[index], nextSeed };
 }
 
-function playRandomGame(seed: number, playerCount: 2 | 4, maxMoves: number): void {
+function playRandomGame(
+  seed: number,
+  playerCount: 2 | 4,
+  maxMoves: number,
+): void {
   let state: GameState = dealNewRound(createGame(playerCount, { seed }));
   let rngSeed = seed + 1;
 
@@ -95,14 +106,17 @@ function bruteForceActions(state: GameState): PlayAction[] {
 
   if (state.status === "bidding") {
     const actions: PlayAction[] = [];
-    for (let value = 1; value <= 15; value++) actions.push({ type: "bid", value });
+    for (let value = 1; value <= 15; value++)
+      actions.push({ type: "bid", value });
     return actions;
   }
 
   const loose = looseCardsOf(state.floor);
   const looseSubsets = powerSet(loose);
   const houseIds = state.floor
-    .filter((f): f is Extract<FloorItem, { type: "house" }> => f.type === "house")
+    .filter(
+      (f): f is Extract<FloorItem, { type: "house" }> => f.type === "house",
+    )
     .map((f) => f.house.id);
   const houseIdSubsets = powerSet(houseIds);
 
@@ -120,7 +134,13 @@ function bruteForceActions(state: GameState): PlayAction[] {
     for (const floorCards of looseSubsets) {
       for (const targetHouseId of [undefined, ...houseIds]) {
         for (let declaredValue = 0; declaredValue <= 20; declaredValue++) {
-          actions.push({ type: "build", card: c, floorCards, targetHouseId, declaredValue });
+          actions.push({
+            type: "build",
+            card: c,
+            floorCards,
+            targetHouseId,
+            declaredValue,
+          });
         }
       }
     }
@@ -128,7 +148,10 @@ function bruteForceActions(state: GameState): PlayAction[] {
   return actions;
 }
 
-function acceptedKeySet(state: GameState, candidates: PlayAction[]): Set<string> {
+function acceptedKeySet(
+  state: GameState,
+  candidates: PlayAction[],
+): Set<string> {
   const playerId = state.seats[state.turn].playerId;
   const keys = new Set<string>();
   for (const action of candidates) {
@@ -147,7 +170,10 @@ describe("enumerateActions: exact match against brute force on small states", ()
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("4", "hearts"), card("9", "clubs")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("4", "hearts"), card("9", "clubs")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "clubs")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "clubs")] }),
         makeSeat({ playerId: "p3", hand: [card("2", "clubs")] }),
@@ -159,7 +185,9 @@ describe("enumerateActions: exact match against brute force on small states", ()
       turn: 0,
     });
 
-    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(enumeratedKeySet(state));
+    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(
+      enumeratedKeySet(state),
+    );
   });
 
   it("matches for a state with a matching house plus loose cards to build/cement/break", () => {
@@ -168,7 +196,11 @@ describe("enumerateActions: exact match against brute force on small states", ()
       seats: [
         makeSeat({
           playerId: "p0",
-          hand: [card("4", "hearts"), card("9", "diamonds"), card("2", "hearts")],
+          hand: [
+            card("4", "hearts"),
+            card("9", "diamonds"),
+            card("2", "hearts"),
+          ],
         }),
         makeSeat({ playerId: "p1", hand: [card("2", "clubs")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "clubs")] }),
@@ -190,14 +222,19 @@ describe("enumerateActions: exact match against brute force on small states", ()
       turn: 0,
     });
 
-    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(enumeratedKeySet(state));
+    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(
+      enumeratedKeySet(state),
+    );
   });
 
   it("matches for a state with a cemented house (cement-only, never break)", () => {
     const state = makeState({
       playerCount: 4,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("9", "hearts"), card("9", "diamonds")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("9", "hearts"), card("9", "diamonds")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "clubs")] }),
         makeSeat({ playerId: "p2", hand: [card("2", "clubs")] }),
         makeSeat({ playerId: "p3", hand: [card("2", "clubs")] }),
@@ -217,7 +254,9 @@ describe("enumerateActions: exact match against brute force on small states", ()
       turn: 0,
     });
 
-    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(enumeratedKeySet(state));
+    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(
+      enumeratedKeySet(state),
+    );
   });
 
   it("matches for a forced opening move constrained by pendingBidValue", () => {
@@ -226,7 +265,11 @@ describe("enumerateActions: exact match against brute force on small states", ()
       seats: [
         makeSeat({
           playerId: "p0",
-          hand: [card("9", "hearts"), card("4", "diamonds"), card("2", "clubs")],
+          hand: [
+            card("9", "hearts"),
+            card("4", "diamonds"),
+            card("2", "clubs"),
+          ],
         }),
         makeSeat({ playerId: "p1", hand: [] }),
         makeSeat({ playerId: "p2", hand: [] }),
@@ -240,14 +283,19 @@ describe("enumerateActions: exact match against brute force on small states", ()
       pendingBidValue: 9,
     });
 
-    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(enumeratedKeySet(state));
+    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(
+      enumeratedKeySet(state),
+    );
   });
 
   it("matches for a 2-player state where cementing your own house is legal", () => {
     const state = makeState({
       playerCount: 2,
       seats: [
-        makeSeat({ playerId: "p0", hand: [card("2", "spades"), card("9", "diamonds")] }),
+        makeSeat({
+          playerId: "p0",
+          hand: [card("2", "spades"), card("9", "diamonds")],
+        }),
         makeSeat({ playerId: "p1", hand: [card("2", "clubs")] }),
       ],
       floor: [
@@ -266,7 +314,9 @@ describe("enumerateActions: exact match against brute force on small states", ()
       turn: 0,
     });
 
-    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(enumeratedKeySet(state));
+    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(
+      enumeratedKeySet(state),
+    );
   });
 
   it("matches for a bidding state", () => {
@@ -276,7 +326,12 @@ describe("enumerateActions: exact match against brute force on small states", ()
       seats: [
         makeSeat({
           playerId: "p0",
-          hand: [card("9", "hearts"), card("4", "diamonds"), card("Q", "clubs"), card("2", "spades")],
+          hand: [
+            card("9", "hearts"),
+            card("4", "diamonds"),
+            card("Q", "clubs"),
+            card("2", "spades"),
+          ],
         }),
         makeSeat({ playerId: "p1", hand: [] }),
         makeSeat({ playerId: "p2", hand: [] }),
@@ -284,9 +339,16 @@ describe("enumerateActions: exact match against brute force on small states", ()
       ],
       floor: [],
       turn: 0,
-      pendingFloorCards: [card("3", "clubs"), card("6", "hearts"), card("7", "clubs"), card("8", "diamonds")],
+      pendingFloorCards: [
+        card("3", "clubs"),
+        card("6", "hearts"),
+        card("7", "clubs"),
+        card("8", "diamonds"),
+      ],
     });
 
-    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(enumeratedKeySet(state));
+    expect(acceptedKeySet(state, bruteForceActions(state))).toEqual(
+      enumeratedKeySet(state),
+    );
   });
 });

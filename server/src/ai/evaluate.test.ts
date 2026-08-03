@@ -4,7 +4,11 @@ import { evaluate } from "./evaluate";
 
 describe("evaluate", () => {
   it("returns +1/-1 for a decided game", () => {
-    const state = makeState({ status: "game-over", winner: 0, scores: { 0: 100, 1: 20 } });
+    const state = makeState({
+      status: "game-over",
+      winner: 0,
+      scores: { 0: 100, 1: 20 },
+    });
     expect(evaluate(state, 0)).toBe(1);
     expect(evaluate(state, 1)).toBe(-1);
   });
