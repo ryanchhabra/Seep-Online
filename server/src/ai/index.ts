@@ -10,7 +10,7 @@ export type Difficulty = "easy" | "medium" | "hard" | "impossible";
 const MIN_BID_VALUE = 9;
 const MAX_BID_VALUE = 13;
 
-interface TierConfig {
+export interface TierConfig {
   /** Wall-clock search budget; undefined for Easy, which never searches. */
   playTimeBudgetMs?: number;
   /** Softmax temperature applied inside the search's rollouts (Medium/Hard/Impossible) or directly to Easy's single greedy pick. */
@@ -21,11 +21,24 @@ interface TierConfig {
   bidSamples: number;
 }
 
-const TIER_CONFIG: Record<Difficulty, TierConfig> = {
+/**
+ * Exported so Part 7's bench.ts measures the exact same tier configurations
+ * `chooseAction` uses, instead of a copy that could drift out of sync.
+ *
+ * `captureVariantCap` widens with every search tier, not just Impossible:
+ * bench.ts showed Hard and Medium landing close to even in self-play despite
+ * Hard's 4x iteration budget, because both were searching the same
+ * default-width (3) candidate set at every node — Hard's extra iterations
+ * were mostly re-confirming an already-converged choice rather than
+ * considering options Medium never saw at all. Widening the candidate set
+ * at higher tiers gives the extra budget something genuinely new to spend
+ * itself on.
+ */
+export const TIER_CONFIG: Record<Difficulty, TierConfig> = {
   easy: { temperature: 1.5, bidSamples: 0 },
   medium: { playTimeBudgetMs: 250, temperature: 0.3, bidSamples: 20 },
-  hard: { playTimeBudgetMs: 1000, temperature: 0, bidSamples: 50 },
-  impossible: { playTimeBudgetMs: 2500, temperature: 0, captureVariantCap: 6, bidSamples: 100 },
+  hard: { playTimeBudgetMs: 1000, temperature: 0, captureVariantCap: 5, bidSamples: 50 },
+  impossible: { playTimeBudgetMs: 2500, temperature: 0, captureVariantCap: 10, bidSamples: 100 },
 };
 
 /** Easy's bidding is a static heuristic, not a search — "no search, instant" per the tier table. */

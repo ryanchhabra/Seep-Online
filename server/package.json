@@ -9,7 +9,8 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "bench": "tsx src/ai/bench.ts"
   },
   "dependencies": {
     "@seep/shared": "*",

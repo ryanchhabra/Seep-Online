@@ -12,7 +12,14 @@ import { actionKey, enumerateActionsForSearch } from "./enumerate";
 import { evaluate } from "./evaluate";
 import { rolloutToRoundEnd } from "./policy";
 
-const DEFAULT_EXPLORATION_CONSTANT = Math.SQRT2;
+/**
+ * The classical UCT constant sqrt(2) is derived from a Hoeffding bound for
+ * rewards in [0, 1]; `evaluate()` returns rewards in [-1, 1], twice that
+ * range, so the equivalent bound doubles too. Using the un-scaled sqrt(2)
+ * under-explores here — the tree converges on an early leader and extra
+ * iterations mostly just add confidence rather than reconsidering it.
+ */
+const DEFAULT_EXPLORATION_CONSTANT = 2 * Math.SQRT2;
 const DEFAULT_ITERATIONS_PER_CHUNK = 50;
 
 interface TreeNode {
@@ -159,18 +166,26 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+export interface SearchStats {
+  action: PlayAction;
+  iterations: number;
+  elapsedMs: number;
+}
+
 /**
  * Runs SO-ISMCTS from `seat`'s point of view for the current decision in
  * `view`, and returns the most-visited root action (the "robust child" —
- * more resistant to reward noise than picking by highest mean). `view` must
- * be the redacted state as seen by `seat` (see belief.ts's `buildInfoSet`)
- * with `status === "playing"` and `view.turn === seat`.
+ * more resistant to reward noise than picking by highest mean), plus
+ * iteration count and elapsed time for throughput measurement (Part 7's
+ * `bench.ts`). `view` must be the redacted state as seen by `seat` (see
+ * belief.ts's `buildInfoSet`) with `status === "playing"` and
+ * `view.turn === seat`.
  */
-export async function search(
+export async function searchWithStats(
   view: ClientGameState,
   seat: number,
   options: SearchOptions,
-): Promise<PlayAction> {
+): Promise<SearchStats> {
   if (view.turn !== seat) {
     throw new Error(`ismcts.search: it isn't seat ${seat}'s turn`);
   }
@@ -190,6 +205,7 @@ export async function search(
   const root = newNode();
   let seedCursor = options.seed ?? Date.now();
   let iterations = 0;
+  const startedAt = Date.now();
 
   // Always run at least one iteration so the root has a robust child to
   // return, even under a near-zero budget.
@@ -212,6 +228,8 @@ export async function search(
     }
   } while (iterations < maxIterations && Date.now() < deadline);
 
+  const elapsedMs = Date.now() - startedAt;
+
   let bestKey: string | null = null;
   let bestVisits = -1;
   for (const [key, child] of root.children) {
@@ -223,5 +241,15 @@ export async function search(
   if (bestKey === null) {
     throw new Error("ismcts.search: root has no children after search — no legal action found");
   }
-  return root.actionsByKey.get(bestKey)!;
+  return { action: root.actionsByKey.get(bestKey)!, iterations, elapsedMs };
+}
+
+/** Thin wrapper over `searchWithStats` for callers that just want the chosen action (index.ts's `chooseAction`). */
+export async function search(
+  view: ClientGameState,
+  seat: number,
+  options: SearchOptions,
+): Promise<PlayAction> {
+  const { action } = await searchWithStats(view, seat, options);
+  return action;
 }
