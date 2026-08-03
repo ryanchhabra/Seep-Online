@@ -146,6 +146,28 @@ function handRetains(hand: Card[], excludeIndex: number, value: number): boolean
   return hand.some((c, i) => i !== excludeIndex && cardValue(c) === value);
 }
 
+/** Total floor items (houses + loose cards) a capture removes — captures maximizing this dominate their own subsets, since captured points are never negative. */
+export function capturedItemCount(action: PlayCapture): number {
+  return action.houseIds.length + action.looseCards.length;
+}
+
+/** Total `cardScoreValue` of everything a capture would take (excludes the played card itself, which every candidate captures equally). */
+export function capturedPoints(state: GameState, action: PlayCapture): number {
+  const houseCardPoints = action.houseIds.reduce((sum, houseId) => {
+    const item = state.floor.find((f) => f.type === "house" && f.house.id === houseId);
+    return (
+      sum + (item && item.type === "house" ? item.house.cards.reduce((s, c) => s + cardScoreValue(c), 0) : 0)
+    );
+  }, 0);
+  const looseCardPoints = action.looseCards.reduce((s, c) => s + cardScoreValue(c), 0);
+  return houseCardPoints + looseCardPoints;
+}
+
+/** Whether this capture would clear the floor entirely. */
+export function isSweepCapture(state: GameState, action: PlayCapture): boolean {
+  return state.floor.length > 0 && capturedItemCount(action) === state.floor.length;
+}
+
 function enumerateCapturesForCard(state: GameState, card: Card): PlayCapture[] {
   const playedValue = cardValue(card);
   const loose = looseFloorCards(state.floor);
@@ -281,7 +303,6 @@ export function enumerateActionsForSearch(state: GameState, seat: number): PlayA
   const seatState = state.seats[seat];
   if (state.status === "bidding") return enumerateActions(state, seat);
 
-  const totalFloorItems = state.floor.length;
   const actions: PlayAction[] = [];
 
   seatState.hand.forEach((card, cardHandIndex) => {
@@ -290,23 +311,13 @@ export function enumerateActionsForSearch(state: GameState, seat: number): PlayA
     }
     const captures = enumerateCapturesForCard(state, card);
     if (captures.length > 0) {
-      const capturedItemCount = (a: PlayCapture) => a.houseIds.length + a.looseCards.length;
-      const capturedPoints = (a: PlayCapture) =>
-        a.houseIds.reduce((sum, houseId) => {
-          const item = state.floor.find((f) => f.type === "house" && f.house.id === houseId);
-          return (
-            sum +
-            (item && item.type === "house"
-              ? item.house.cards.reduce((s, c) => s + cardScoreValue(c), 0)
-              : 0)
-          );
-        }, 0) + a.looseCards.reduce((s, c) => s + cardScoreValue(c), 0);
-      const isSweep = (a: PlayCapture) =>
-        capturedItemCount(a) === totalFloorItems && totalFloorItems > 0;
-
-      const byCardCount = [...captures].sort((a, b) => capturedItemCount(b) - capturedItemCount(a))[0];
-      const byPoints = [...captures].sort((a, b) => capturedPoints(b) - capturedPoints(a))[0];
-      const sweep = captures.find(isSweep);
+      const byCardCount = [...captures].sort(
+        (a, b) => capturedItemCount(b) - capturedItemCount(a),
+      )[0];
+      const byPoints = [...captures].sort(
+        (a, b) => capturedPoints(state, b) - capturedPoints(state, a),
+      )[0];
+      const sweep = captures.find((a) => isSweepCapture(state, a));
 
       const variants = new Map<string, PlayCapture>();
       for (const a of [byCardCount, byPoints, sweep].filter((a): a is PlayCapture => !!a)) {
