@@ -132,6 +132,65 @@ describe("buildInfoSet + sampleDeterminization", () => {
     });
   }
 
+  for (const playerCount of [2, 4] as const) {
+    it(`handles the bidder's forced opening move, where the deck isn't fully dealt yet (${playerCount}-player)`, () => {
+      // Right after a bid resolves, status is "playing" but pendingBidValue
+      // is still set — completeDeal only runs once the forced move
+      // resolves, so at this exact moment every other seat's hand is still
+      // empty and most of the deck is unseen. buildInfoSet/sampleDetermin-
+      // ization must handle this specially (see `deckNotYetDealt`).
+      let state: GameState = dealNewRound(createGame(playerCount, { seed: 999 }));
+      const bidderSeat = state.turn;
+      const bidValue = cardValue(
+        state.seats[bidderSeat].hand.find((c) => cardValue(c) >= 9 && cardValue(c) <= 13)!,
+      );
+      const bidResult = applyAction(state, state.seats[bidderSeat].playerId, {
+        type: "bid",
+        value: bidValue,
+      });
+      if ("error" in bidResult) throw new Error(bidResult.error);
+      state = bidResult;
+
+      expect(state.status).toBe("playing");
+      expect(state.pendingBidValue).not.toBeNull();
+
+      const view = toClientGameState(state, bidderSeat);
+      const infoSet = buildInfoSet(view, bidderSeat);
+      expect(infoSet.deckNotYetDealt).toBe(true);
+
+      const { state: determinized } = sampleDeterminization(infoSet, 42);
+      // The bidder's own hand is untouched; nobody else has been dealt
+      // anything yet — everything unseen sits in the determinized deck.
+      expect(determinized.seats[bidderSeat].hand).toEqual(infoSet.ownHand);
+      determinized.seats.forEach((seat, i) => {
+        if (i !== bidderSeat) expect(seat.hand).toEqual([]);
+        expect(seat.reserveHand).toEqual([]);
+      });
+      expect(determinized.deck.length).toBe(infoSet.unseenCards.length);
+
+      // Playing the forced move through the real engine should trigger a
+      // real completeDeal, dealing everyone their full hand correctly.
+      const legal = enumerateActions(determinized, bidderSeat);
+      expect(legal.length).toBeGreaterThan(0);
+      const played = applyAction(determinized, determinized.seats[bidderSeat].playerId, legal[0]);
+      if ("error" in played) throw new Error(played.error);
+
+      expect(played.deck.length).toBe(0);
+      played.seats.forEach((seat) => {
+        expect(seat.hand.length + seat.capturedCards.length).toBeGreaterThan(0);
+        expect(seat.reserveHand.length).toBe(playerCount === 2 ? 12 : 0);
+      });
+      const totalActive = played.seats.reduce((sum, s) => sum + s.hand.length, 0);
+      const totalCaptured = played.seats.reduce((sum, s) => sum + s.capturedCards.length, 0);
+      const totalReserve = played.seats.reduce((sum, s) => sum + s.reserveHand.length, 0);
+      const floorCount = played.floor.reduce(
+        (sum, f) => sum + (f.type === "card" ? 1 : f.house.cards.length),
+        0,
+      );
+      expect(totalActive + totalCaptured + totalReserve + floorCount).toBe(52);
+    });
+  }
+
   it("falls back to an unconstrained deal rather than looping forever when a constraint is impossible", () => {
     // Craft a view where an opponent-owned house needs a value-9 card, but
     // every card of value 9 is already visible elsewhere (all captured) —

@@ -34,6 +34,17 @@ export interface InfoSet {
   /** Reserve-hand slot size to fill per seat (2-player only; all zero in 4-player, including `seat`'s own — even the bot can't see its own reserve). */
   reserveSlotSizes: number[];
   houseConstraints: HouseConstraint[];
+  /**
+   * True during the bidder's forced opening move (`pendingBidValue !== null`)
+   * — the one moment within `"playing"` where the deck genuinely isn't fully
+   * dealt yet (`completeDeal` only runs once this move resolves; see
+   * apply-action.ts). `seat` is always the bidder here, since nobody else
+   * gets a turn during this window. When true, `unseenCards` is sampled as
+   * the determinized `deck` instead of being dealt into hand/reserve slots,
+   * so the real `completeDeal` runs unmodified once the search plays through
+   * this decision — reusing its slot-sizing logic instead of duplicating it.
+   */
+  deckNotYetDealt: boolean;
 }
 
 /**
@@ -43,9 +54,9 @@ export interface InfoSet {
  * fairness is structural rather than a matter of discipline. Requires a view
  * built with `viewerSeat === seat` (so `view.seats[seat].hand` is populated);
  * only usable while `status === "playing"` — the deck is fully dealt out by
- * then (see deal.ts's `completeDeal`), so the only hidden information left is
- * other seats' hands. Bidding is handled separately (Part 5), off the raw
- * 4-card hand before any of this applies.
+ * then (see deal.ts's `completeDeal`), except for the one-move window
+ * documented on `deckNotYetDealt` above. Bidding itself is handled
+ * separately (Part 5), off the raw 4-card hand before any of this applies.
  */
 export function buildInfoSet(view: ClientGameState, seat: number): InfoSet {
   if (view.status !== "playing") {
@@ -66,8 +77,13 @@ export function buildInfoSet(view: ClientGameState, seat: number): InfoSet {
   }
   const unseenCards = createDeck().filter((c) => !known.has(cardKey(c)));
 
-  const activeSlotSizes = view.seats.map((s, i) => (i === seat ? 0 : s.handCount));
-  const reserveSlotSizes = view.seats.map((s) => s.reserveHandCount);
+  const deckNotYetDealt = view.pendingBidValue !== null;
+  const activeSlotSizes = deckNotYetDealt
+    ? view.seats.map(() => 0)
+    : view.seats.map((s, i) => (i === seat ? 0 : s.handCount));
+  const reserveSlotSizes = deckNotYetDealt
+    ? view.seats.map(() => 0)
+    : view.seats.map((s) => s.reserveHandCount);
 
   // Owner-retention obligation: at the moment a house was built or cemented,
   // its owner(s) were required to hold a card matching its value in their
@@ -87,7 +103,16 @@ export function buildInfoSet(view: ClientGameState, seat: number): InfoSet {
     }
   }
 
-  return { view, seat, ownHand, unseenCards, activeSlotSizes, reserveSlotSizes, houseConstraints };
+  return {
+    view,
+    seat,
+    ownHand,
+    unseenCards,
+    activeSlotSizes,
+    reserveSlotSizes,
+    houseConstraints,
+    deckNotYetDealt,
+  };
 }
 
 function nextHouseIdAfter(floor: FloorItem[]): number {
@@ -138,6 +163,23 @@ function tryDeal(infoSet: InfoSet, shuffledUnseen: Card[], enforceConstraints: b
   return { activeHands, reserveHands };
 }
 
+function baseStateFields(infoSet: InfoSet) {
+  return {
+    playerCount: infoSet.view.playerCount,
+    floor: infoSet.view.floor,
+    pendingFloorCards: [] as Card[],
+    pendingBidValue: infoSet.view.pendingBidValue,
+    turn: infoSet.view.turn,
+    dealerSeat: infoSet.view.dealerSeat,
+    lastCapturerSeat: infoSet.view.lastCapturerSeat,
+    scores: infoSet.view.scores,
+    roundScores: infoSet.view.roundScores,
+    status: infoSet.view.status,
+    winner: infoSet.view.winner,
+    nextHouseId: nextHouseIdAfter(infoSet.view.floor),
+  };
+}
+
 /**
  * Deals `infoSet`'s unseen cards into every hidden slot (other seats' hands,
  * and — in 2-player — every reserve hand including the bot's own), then
@@ -146,11 +188,30 @@ function tryDeal(infoSet: InfoSet, shuffledUnseen: Card[], enforceConstraints: b
  * before falling back to an unconstrained deal (see `buildInfoSet`'s doc
  * comment on why that constraint isn't absolute). Reuses the engine's own
  * seeded `shuffle`, so callers stay fully reproducible from a numeric seed.
+ *
+ * During the bidder's forced opening move (`infoSet.deckNotYetDealt`), no
+ * hand/reserve slots need filling yet — instead the unseen cards become the
+ * determinized `deck`, in the same shape the real pre-`completeDeal` state
+ * has, so applying the bidder's move through the real engine deals everyone
+ * else's hand exactly as it would in a real game.
  */
 export function sampleDeterminization(
   infoSet: InfoSet,
   seed: number,
 ): { state: GameState; nextSeed: number } {
+  if (infoSet.deckNotYetDealt) {
+    const { shuffled, nextSeed } = shuffle(infoSet.unseenCards, seed);
+    const seats: Seat[] = infoSet.view.seats.map((s, i) => ({
+      playerId: s.playerId,
+      hand: i === infoSet.seat ? infoSet.ownHand : [],
+      reserveHand: [],
+      capturedCards: s.capturedCards,
+      sweepPoints: s.sweepPoints,
+    }));
+    const state: GameState = { ...baseStateFields(infoSet), seats, deck: shuffled, rngSeed: nextSeed };
+    return { state, nextSeed };
+  }
+
   let currentSeed = seed;
   let dealt: DealResult | null = null;
 
@@ -177,23 +238,7 @@ export function sampleDeterminization(
     sweepPoints: s.sweepPoints,
   }));
 
-  const state: GameState = {
-    playerCount: infoSet.view.playerCount,
-    seats,
-    floor: infoSet.view.floor,
-    deck: [],
-    pendingFloorCards: [],
-    pendingBidValue: infoSet.view.pendingBidValue,
-    turn: infoSet.view.turn,
-    dealerSeat: infoSet.view.dealerSeat,
-    lastCapturerSeat: infoSet.view.lastCapturerSeat,
-    scores: infoSet.view.scores,
-    roundScores: infoSet.view.roundScores,
-    status: infoSet.view.status,
-    winner: infoSet.view.winner,
-    rngSeed: currentSeed,
-    nextHouseId: nextHouseIdAfter(infoSet.view.floor),
-  };
+  const state: GameState = { ...baseStateFields(infoSet), seats, deck: [], rngSeed: currentSeed };
 
   return { state, nextSeed: currentSeed };
 }
