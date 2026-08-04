@@ -8,8 +8,9 @@ import {
 import {
   cardValue,
   cardsEqual,
+  findAllSummingSubsets,
   findCardIndex,
-  findSummingSubset,
+  partitionIntoGroups,
   removeCardAt,
 } from "./utils";
 
@@ -130,21 +131,32 @@ export function applyBuild(
         error: "Building a new house requires at least one floor card",
       };
     }
-    if (action.declaredValue !== addedValue) {
-      return {
-        error: `Declared value ${action.declaredValue} does not match the combined total ${addedValue}`,
-      };
-    }
-    if (addedValue < MIN_HOUSE_VALUE || addedValue > MAX_HOUSE_VALUE) {
+    if (
+      action.declaredValue < MIN_HOUSE_VALUE ||
+      action.declaredValue > MAX_HOUSE_VALUE
+    ) {
       return {
         error: `A house must be valued ${MIN_HOUSE_VALUE}-${MAX_HOUSE_VALUE}`,
       };
     }
-    resultValue = addedValue;
-    resultCards = [action.card, ...action.floorCards];
+    // The played card and selected floor cards don't have to sum to the
+    // declared value as one pile — playing a card onto a floor card (or
+    // set of cards) of the *same* value combines them as separate copies
+    // instead (e.g. a jack onto a loose jack makes an 11-house, not a
+    // 22-house), same as cementing an existing house. Any full partition
+    // into groups that each sum to the declared value is legal; more than
+    // one group means it's cemented from the moment it's created.
+    const newHouseCards = [action.card, ...action.floorCards];
+    if (!partitionIntoGroups(newHouseCards, action.declaredValue)) {
+      return {
+        error: `Played card and selected floor cards don't split into groups that each add up to ${action.declaredValue}`,
+      };
+    }
+    resultValue = action.declaredValue;
+    resultCards = newHouseCards;
     resultOwners = [seatState.playerId];
     mustRetainCard = true;
-    cemented = false;
+    cemented = addedValue / action.declaredValue > 1;
   } else if (!targetHouse.cemented) {
     const isBreakAttempt = action.declaredValue > targetHouse.value;
     if (isBreakAttempt) {
@@ -247,25 +259,29 @@ export function applyBuild(
   }
 
   // Invariant: no house coexists with loose cards that add up to its
-  // value — fold in the first such stray match found (an unowned loose
-  // fold never introduces a new owner, since nobody was responsible for
-  // those cards).
+  // value — fold in every such stray match, not just the first (an
+  // unowned loose fold never introduces a new owner, since nobody was
+  // responsible for those cards). Real Seep absorbs all disjoint matches
+  // at once: e.g. establishing a queen-house folds in both a loose queen
+  // AND an unrelated loose 8+4 in the same move.
   const remainingLooseCards = state.floor
     .map((f, i) => ({ f, i }))
     .filter(({ f, i }) => f.type === "card" && !looseIndexes.includes(i));
-  const foldMatch = findSummingSubset(
+  const foldGroups = findAllSummingSubsets(
     remainingLooseCards.map(({ f }) => (f as { card: Card }).card),
     resultValue,
   );
   const foldedFloorIndexes = new Set<number>();
-  if (foldMatch) {
-    for (const localIdx of foldMatch) {
+  for (const group of foldGroups) {
+    for (const localIdx of group) {
       const { f, i } = remainingLooseCards[localIdx];
       if (f.type === "card") {
         resultCards = [...resultCards, f.card];
         foldedFloorIndexes.add(i);
       }
     }
+  }
+  if (foldGroups.length > 0) {
     cemented = true;
   }
 

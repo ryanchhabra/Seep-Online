@@ -53,6 +53,7 @@ function sampleOpeningWorld(
     deck,
     pendingFloorCards,
     pendingBidValue: null,
+    roundBidValue: null,
     turn: seat,
     dealerSeat: view.dealerSeat,
     lastCapturerSeat: view.lastCapturerSeat,

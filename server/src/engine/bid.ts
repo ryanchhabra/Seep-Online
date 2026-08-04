@@ -42,6 +42,7 @@ export function applySubmitBid(
     })),
     pendingFloorCards: [],
     pendingBidValue: action.value,
+    roundBidValue: action.value,
     status: "playing",
   };
 }

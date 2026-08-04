@@ -96,6 +96,7 @@ function minimalStateFromView(view: ClientGameState, seat: number): GameState {
     deck: [],
     pendingFloorCards: [],
     pendingBidValue: view.pendingBidValue,
+    roundBidValue: view.roundBidValue,
     turn: view.turn,
     dealerSeat: view.dealerSeat,
     lastCapturerSeat: view.lastCapturerSeat,

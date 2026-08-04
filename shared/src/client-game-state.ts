@@ -30,6 +30,8 @@ export interface ClientGameState {
   deckCount: number;
   /** Set once the bidder has chosen it; constrains their next move to a card of this value. */
   pendingBidValue: number | null;
+  /** What was bid at the start of this round — persists for the whole round, unlike pendingBidValue. */
+  roundBidValue: number | null;
   turn: number;
   dealerSeat: number;
   lastCapturerSeat: number | null;

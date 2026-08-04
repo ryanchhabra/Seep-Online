@@ -84,6 +84,13 @@ export interface GameState {
    * that action resolves.
    */
   pendingBidValue: number | null;
+  /**
+   * The value bid at the start of this round, kept around for the whole
+   * round (unlike `pendingBidValue`, which clears once the bidder's opening
+   * move resolves) so every player can always see what was bid. Reset to
+   * null by `dealNewRound`.
+   */
+  roundBidValue: number | null;
   /** Seat index whose turn it is to play. */
   turn: number;
   dealerSeat: number;

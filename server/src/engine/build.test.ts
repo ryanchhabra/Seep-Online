@@ -209,6 +209,60 @@ describe("build: establishing a new house", () => {
   });
 });
 
+describe("build: combining a card with a floor card of the same value", () => {
+  it("establishes a cemented house directly, without the floor card needing to sum with the played card", () => {
+    const state = fourPlayerState(
+      [
+        [card("J", "hearts"), card("J", "diamonds")], // p0 plays one J onto the floor J, keeps the other
+        [card("2", "clubs")],
+        [card("2", "clubs")],
+        [card("2", "clubs")],
+      ],
+      [{ type: "card", card: card("J", "clubs") }],
+    );
+
+    const result = applyAction(state, "p0", {
+      type: "build",
+      card: card("J", "hearts"),
+      floorCards: [card("J", "clubs")],
+      declaredValue: 11,
+    });
+
+    if ("error" in result) throw new Error(result.error);
+    const item = result.floor.find((f) => f.type === "house");
+    if (!item || item.type !== "house") throw new Error("expected a house");
+    expect(item.house.value).toBe(11);
+    expect(item.house.cemented).toBe(true);
+    expect(item.house.owners).toEqual(["p0"]);
+    expect(item.house.cards).toEqual([
+      card("J", "hearts"),
+      card("J", "clubs"),
+    ]);
+    expect(result.seats[0].hand).toEqual([card("J", "diamonds")]);
+  });
+
+  it("still rejects a declared value the combined cards can't fully split into", () => {
+    const state = fourPlayerState(
+      [
+        [card("J", "hearts"), card("J", "diamonds")],
+        [card("2", "clubs")],
+        [card("2", "clubs")],
+        [card("2", "clubs")],
+      ],
+      [{ type: "card", card: card("9", "clubs") }],
+    );
+
+    const result = applyAction(state, "p0", {
+      type: "build",
+      card: card("J", "hearts"),
+      floorCards: [card("9", "clubs")],
+      declaredValue: 11,
+    });
+
+    expect(result).toHaveProperty("error");
+  });
+});
+
 describe("build: cementing an ordinary house", () => {
   it("lets the existing owner top it up, requiring a spare matching card", () => {
     const state = fourPlayerState(
@@ -676,6 +730,46 @@ describe("build: auto-merge invariant", () => {
         card("5", "hearts"),
         card("7", "spades"),
         card("Q", "hearts"),
+      ]),
+    );
+  });
+
+  it("folds in every disjoint stray match of the new value, not just the first", () => {
+    const state = fourPlayerState(
+      [
+        [card("4", "hearts"), card("K", "clubs")], // p0 builds a king-house (13)...
+        [card("2", "clubs")],
+        [card("2", "clubs")],
+        [card("2", "clubs")],
+      ],
+      [
+        { type: "card", card: card("9", "spades") }, // ...combined with this 9
+        { type: "card", card: card("K", "diamonds") }, // stray loose king (13 alone)
+        { type: "card", card: card("6", "hearts") }, // stray loose 6+7 (13 together)
+        { type: "card", card: card("7", "clubs") },
+      ],
+    );
+
+    const result = applyAction(state, "p0", {
+      type: "build",
+      card: card("4", "hearts"),
+      floorCards: [card("9", "spades")],
+      declaredValue: 13,
+    });
+
+    if ("error" in result) throw new Error(result.error);
+    expect(result.floor).toHaveLength(1);
+    const item = result.floor[0];
+    if (item.type !== "house") throw new Error("expected a house");
+    expect(item.house.cemented).toBe(true);
+    expect(item.house.owners).toEqual(["p0"]);
+    expect(item.house.cards).toEqual(
+      expect.arrayContaining([
+        card("4", "hearts"),
+        card("9", "spades"),
+        card("K", "diamonds"),
+        card("6", "hearts"),
+        card("7", "clubs"),
       ]),
     );
   });

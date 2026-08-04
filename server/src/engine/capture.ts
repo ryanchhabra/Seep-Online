@@ -10,6 +10,7 @@ import {
   cardValue,
   cardsEqual,
   findCardIndex,
+  findSummingSubset,
   partitionIntoGroups,
   removeCardAt,
 } from "./utils";
@@ -24,6 +25,16 @@ import {
  * opening play — detected via `pendingBidValue`, which is only ever set
  * for exactly that one move), zero if it's the very last card played in
  * the round, and the normal bonus otherwise.
+ *
+ * Real Seep's mandatory-capture rule isn't just "you must capture if you
+ * can" (see `canCapture`/`applyDrop`) — it's stronger: once you've played a
+ * matching card, you must take *everything* it matches. It is never legal
+ * to pick up just one of two loose cards of the same value, or a house
+ * while leaving a same-value loose card behind. The only real choice a
+ * player gets is between *overlapping* groups (e.g. floor 2,3,5,6 against
+ * a played 11 lets you take {2,3,6} or {5,6}, but never leaves a disjoint,
+ * still-capturable group untouched) — enforced below by checking that
+ * nothing capturable remains among what's left on the floor.
  */
 export function applyCapture(
   state: GameState,
@@ -63,6 +74,22 @@ export function applyCapture(
     capturedCards.push(...item.house.cards);
   }
 
+  // There can never be more than one house of a given value on the floor
+  // (applyBuild's auto-merge invariant), so if one matches the played
+  // value there's no choice to make — it must be captured.
+  const uncapturedMatchingHouse = state.floor.find(
+    (f) =>
+      f.type === "house" &&
+      f.house.value === playedValue &&
+      !capturedHouseIds.has(f.house.id),
+  );
+  if (uncapturedMatchingHouse) {
+    return {
+      error:
+        "You must capture every house, card, and set of cards matching this value — nothing may be left on the floor",
+    };
+  }
+
   const capturedLooseIndexes = new Set<number>();
   if (action.looseCards.length > 0) {
     for (const target of action.looseCards) {
@@ -87,6 +114,17 @@ export function applyCapture(
       };
     }
     capturedCards.push(...action.looseCards);
+  }
+
+  const leftoverLooseCards = state.floor
+    .map((f, i) => ({ f, i }))
+    .filter(({ f, i }) => f.type === "card" && !capturedLooseIndexes.has(i))
+    .map(({ f }) => (f as { type: "card"; card: Card }).card);
+  if (findSummingSubset(leftoverLooseCards, playedValue) !== null) {
+    return {
+      error:
+        "You must capture every house, card, and set of cards matching this value — nothing may be left on the floor",
+    };
   }
 
   const remainingFloor = state.floor.filter((f, i) => {

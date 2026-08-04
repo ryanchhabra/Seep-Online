@@ -4,7 +4,6 @@ import {
   type Card,
   type FloorItem,
   type GameState,
-  type House,
   type PlayAction,
   type PlayBuild,
   type PlayCapture,
@@ -192,6 +191,23 @@ export function isSweepCapture(state: GameState, action: PlayCapture): boolean {
   );
 }
 
+/**
+ * Whether `selection` (indexes into `loose`) is a legal capture under the
+ * real mandatory-capture rule: nothing summing to `target` may remain among
+ * whatever's left unselected (see applyCapture's leftover check in
+ * capture.ts) — the only real choice is between *overlapping* candidate
+ * groups, never leaving a disjoint, still-capturable one untouched.
+ */
+function isMaximalLooseSelection(
+  loose: Card[],
+  selection: number[],
+  target: number,
+): boolean {
+  const usedMask = selection.reduce((m, i) => m | (1 << i), 0);
+  const leftover = loose.filter((_, i) => (usedMask & (1 << i)) === 0);
+  return allSummingSubsets(leftover, target).length === 0;
+}
+
 function enumerateCapturesForCard(state: GameState, card: Card): PlayCapture[] {
   const playedValue = cardValue(card);
   const loose = looseFloorCards(state.floor);
@@ -200,25 +216,25 @@ function enumerateCapturesForCard(state: GameState, card: Card): PlayCapture[] {
       f.type === "house" && f.house.value === playedValue,
   );
 
-  const looseSelections: number[][] = [
-    [],
-    ...allCaptureLooseSelections(loose, playedValue),
-  ];
-  const houseOptions: (House | null)[] = matchingHouse
-    ? [null, matchingHouse.house]
-    : [null];
+  // A matching house is never optional (there's at most one, so there's no
+  // choice to make), and a loose selection is only legal if it's maximal —
+  // see isMaximalLooseSelection.
+  const maximalLooseSelections = allCaptureLooseSelections(
+    loose,
+    playedValue,
+  ).filter((selection) => isMaximalLooseSelection(loose, selection, playedValue));
+  const looseSelections =
+    maximalLooseSelections.length > 0 ? maximalLooseSelections : [[]];
 
   const actions: PlayCapture[] = [];
-  for (const houseOption of houseOptions) {
-    for (const looseSelection of looseSelections) {
-      if (!houseOption && looseSelection.length === 0) continue;
-      actions.push({
-        type: "capture",
-        card,
-        houseIds: houseOption ? [houseOption.id] : [],
-        looseCards: looseSelection.map((i) => loose[i]),
-      });
-    }
+  for (const looseSelection of looseSelections) {
+    if (!matchingHouse && looseSelection.length === 0) continue;
+    actions.push({
+      type: "capture",
+      card,
+      houseIds: matchingHouse ? [matchingHouse.house.id] : [],
+      looseCards: looseSelection.map((i) => loose[i]),
+    });
   }
   return actions;
 }
@@ -321,15 +337,23 @@ export function enumerateActions(state: GameState, seat: number): PlayAction[] {
 
   const actions: PlayAction[] = [];
   seatState.hand.forEach((card, cardHandIndex) => {
-    if (
-      state.pendingBidValue !== null &&
-      cardValue(card) !== state.pendingBidValue
-    ) {
-      return;
+    // The bid only constrains a capture/drop to the literal bid-value card
+    // — a build just needs its resulting house to be worth the bid, so any
+    // hand card can be the one played (see apply-action.ts).
+    const isBidValueCard =
+      state.pendingBidValue === null ||
+      cardValue(card) === state.pendingBidValue;
+
+    if (isBidValueCard) {
+      actions.push(...enumerateCapturesForCard(state, card));
     }
-    actions.push(...enumerateCapturesForCard(state, card));
-    actions.push(...enumerateBuildsForCard(state, seat, card, cardHandIndex));
-    if (!canCapture(state.floor, cardValue(card))) {
+    const builds = enumerateBuildsForCard(state, seat, card, cardHandIndex);
+    actions.push(
+      ...(state.pendingBidValue === null
+        ? builds
+        : builds.filter((b) => b.declaredValue === state.pendingBidValue)),
+    );
+    if (isBidValueCard && !canCapture(state.floor, cardValue(card))) {
       actions.push({ type: "drop", card });
     }
   });
@@ -364,41 +388,50 @@ export function enumerateActionsForSearch(
   const actions: PlayAction[] = [];
 
   seatState.hand.forEach((card, cardHandIndex) => {
-    if (
-      state.pendingBidValue !== null &&
-      cardValue(card) !== state.pendingBidValue
-    ) {
-      return;
-    }
-    const captures = enumerateCapturesForCard(state, card);
-    if (captures.length > 0) {
-      const byCardCount = [...captures].sort(
-        (a, b) => capturedItemCount(b) - capturedItemCount(a),
-      );
-      const byPoints = [...captures].sort(
-        (a, b) => capturedPoints(state, b) - capturedPoints(state, a),
-      );
-      const sweep = captures.find((a) => isSweepCapture(state, a));
+    // The bid only constrains a capture/drop to the literal bid-value card
+    // — a build just needs its resulting house to be worth the bid, so any
+    // hand card can be the one played (see apply-action.ts).
+    const isBidValueCard =
+      state.pendingBidValue === null ||
+      cardValue(card) === state.pendingBidValue;
 
-      const variants = new Map<string, PlayCapture>();
-      if (sweep) variants.set(actionKey(sweep), sweep);
-      for (
-        let i = 0;
-        variants.size < cap && (i < byCardCount.length || i < byPoints.length);
-        i++
-      ) {
-        if (i < byCardCount.length && variants.size < cap) {
-          variants.set(actionKey(byCardCount[i]), byCardCount[i]);
+    if (isBidValueCard) {
+      const captures = enumerateCapturesForCard(state, card);
+      if (captures.length > 0) {
+        const byCardCount = [...captures].sort(
+          (a, b) => capturedItemCount(b) - capturedItemCount(a),
+        );
+        const byPoints = [...captures].sort(
+          (a, b) => capturedPoints(state, b) - capturedPoints(state, a),
+        );
+        const sweep = captures.find((a) => isSweepCapture(state, a));
+
+        const variants = new Map<string, PlayCapture>();
+        if (sweep) variants.set(actionKey(sweep), sweep);
+        for (
+          let i = 0;
+          variants.size < cap &&
+          (i < byCardCount.length || i < byPoints.length);
+          i++
+        ) {
+          if (i < byCardCount.length && variants.size < cap) {
+            variants.set(actionKey(byCardCount[i]), byCardCount[i]);
+          }
+          if (i < byPoints.length && variants.size < cap) {
+            variants.set(actionKey(byPoints[i]), byPoints[i]);
+          }
         }
-        if (i < byPoints.length && variants.size < cap) {
-          variants.set(actionKey(byPoints[i]), byPoints[i]);
-        }
+        actions.push(...[...variants.values()].slice(0, cap));
       }
-      actions.push(...[...variants.values()].slice(0, cap));
     }
 
-    actions.push(...enumerateBuildsForCard(state, seat, card, cardHandIndex));
-    if (!canCapture(state.floor, cardValue(card))) {
+    const builds = enumerateBuildsForCard(state, seat, card, cardHandIndex);
+    actions.push(
+      ...(state.pendingBidValue === null
+        ? builds
+        : builds.filter((b) => b.declaredValue === state.pendingBidValue)),
+    );
+    if (isBidValueCard && !canCapture(state.floor, cardValue(card))) {
       actions.push({ type: "drop", card });
     }
   });

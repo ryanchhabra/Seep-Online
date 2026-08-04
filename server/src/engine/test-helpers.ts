@@ -30,6 +30,7 @@ export function makeState(overrides: Partial<GameState> = {}): GameState {
     deck: [],
     pendingFloorCards: [],
     pendingBidValue: null,
+    roundBidValue: null,
     turn: 0,
     dealerSeat: playerCount - 1,
     lastCapturerSeat: null,

@@ -24,7 +24,10 @@ import {
   canCaptureValue,
   canPartitionIntoGroups,
   cardValue,
+  findMaximalLooseCapture,
   floorItemsEqual,
+  hasLeftoverCapture,
+  inferNewHouseDeclaredValue,
   sortHandCards,
 } from "@/lib/game-rules";
 import {
@@ -47,7 +50,6 @@ interface GameTableProps {
 
 type Phase = "idle" | "choosing" | "capturing" | "building";
 
-const MIN_HOUSE_VALUE = 9;
 const MAX_HOUSE_VALUE = 13;
 const BID_VALUES = [9, 10, 11, 12, 13];
 
@@ -104,6 +106,13 @@ export default function GameTable({
   );
   const isMyTurn = game.turn === mySeat && game.status === "playing";
   const isForcedOpeningMove = isMyTurn && game.pendingBidValue !== null;
+  // The bid only constrains a *capture* or *drop* to the literal bid-value
+  // card — a build just needs its resulting house to be worth the bid, so
+  // any hand card can be the one played (see apply-action.ts). This tracks
+  // whether the currently selected card happens to be that literal card,
+  // for gating the Capture/Drop options specifically.
+  const isBidValueCard =
+    selectedCard !== null && cardValue(selectedCard) === game.pendingBidValue;
   const isBidding = game.status === "bidding";
   const isMyBid = isBidding && game.turn === mySeat;
 
@@ -196,19 +205,34 @@ export default function GameTable({
 
   const captureIsPossible = useMemo(() => {
     if (!selectedCard) return false;
+    if (isForcedOpeningMove && !isBidValueCard) return false;
     return canCaptureValue(game.floor, cardValue(selectedCard));
-  }, [selectedCard, game.floor]);
+  }, [selectedCard, game.floor, isForcedOpeningMove, isBidValueCard]);
 
   const captureSelectionValid = useMemo(() => {
     if (!selectedCard) return false;
     if (selectedHouseIds.length === 0 && selectedLooseCards.length === 0)
       return false;
-    if (selectedLooseCards.length === 0) return true;
-    return canPartitionIntoGroups(
-      selectedLooseCards.map(cardValue),
+    if (
+      selectedLooseCards.length > 0 &&
+      !canPartitionIntoGroups(
+        selectedLooseCards.map(cardValue),
+        cardValue(selectedCard),
+      )
+    ) {
+      return false;
+    }
+    // Real Seep's mandatory capture is stronger than "a legal selection":
+    // nothing capturable may be left on the floor once you've played a
+    // matching card (see hasLeftoverCapture) — the server enforces this
+    // too, but checking it here keeps the button state honest.
+    return !hasLeftoverCapture(
+      game.floor,
       cardValue(selectedCard),
+      selectedHouseIds,
+      selectedLooseCards,
     );
-  }, [selectedCard, selectedHouseIds, selectedLooseCards]);
+  }, [selectedCard, selectedHouseIds, selectedLooseCards, game.floor]);
 
   const buildTargetHouse = useMemo(() => {
     if (!buildTargetHouseId) return null;
@@ -235,20 +259,31 @@ export default function GameTable({
     selectedLooseCards.length === 0 &&
     buildAddedValue !== buildTargetHouse.value;
 
+  // A brand-new house doesn't have to be one group summing to its value —
+  // playing a card onto a floor card/set of the *same* value combines them
+  // as separate copies instead (e.g. a jack onto a loose jack makes an
+  // 11-house, cemented from creation), mirroring applyBuild's server-side
+  // logic. null while the current selection doesn't form any valid house.
+  const newHouseDeclaredValue = useMemo(() => {
+    if (!selectedCard || buildTargetHouse) return null;
+    return inferNewHouseDeclaredValue([selectedCard, ...selectedLooseCards]);
+  }, [selectedCard, buildTargetHouse, selectedLooseCards]);
+
   const buildDeclaredValue = buildTargetHouse
     ? isBreakAttempt
       ? buildTargetHouse.value + buildAddedValue
       : buildTargetHouse.value
-    : buildAddedValue;
+    : (newHouseDeclaredValue ?? buildAddedValue);
 
   const buildSelectionValid = useMemo(() => {
     if (!selectedCard) return false;
+    // The bid only constrains the resulting house's value, not which card
+    // is played to reach it — see apply-action.ts.
+    if (isForcedOpeningMove && buildDeclaredValue !== game.pendingBidValue) {
+      return false;
+    }
     if (!buildTargetHouse) {
-      return (
-        selectedLooseCards.length > 0 &&
-        buildAddedValue >= MIN_HOUSE_VALUE &&
-        buildAddedValue <= MAX_HOUSE_VALUE
-      );
+      return selectedLooseCards.length > 0 && newHouseDeclaredValue !== null;
     }
     if (isBreakAttempt) {
       return buildDeclaredValue <= MAX_HOUSE_VALUE;
@@ -261,6 +296,9 @@ export default function GameTable({
     buildAddedValue,
     buildDeclaredValue,
     selectedLooseCards,
+    newHouseDeclaredValue,
+    isForcedOpeningMove,
+    game.pendingBidValue,
   ]);
 
   function resetSelection() {
@@ -273,7 +311,10 @@ export default function GameTable({
 
   function handleSelectCard(card: Card) {
     if (!isMyTurn || submitting) return;
-    if (isForcedOpeningMove && cardValue(card) !== game.pendingBidValue) return;
+    // Any hand card is selectable on the forced opening move — a build can
+    // use one that doesn't itself match the bid (see isBidValueCard); the
+    // Capture/Drop options below are what actually enforce the literal
+    // bid-value requirement for those two actions.
     setActionError(null);
     setSelectedCard(card);
     setSelectedLooseCards([]);
@@ -372,6 +413,7 @@ export default function GameTable({
       seat,
       name: lobbySeat?.displayName ?? `Seat ${seat + 1}`,
       connected: lobbySeat?.connected ?? false,
+      isBot: lobbySeat?.isBot ?? false,
       handCount: gameSeat.handCount,
       capturedCount: gameSeat.capturedCards.length,
       isTurn: game.turn === seat,
@@ -420,6 +462,14 @@ export default function GameTable({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <ScoreBoard lobby={lobby} game={game} />
             <div className="flex items-center gap-3">
+              {game.roundBidValue !== null && (
+                <span
+                  className="rounded-full border border-gold/40 px-2 py-0.5 text-xs text-cream-dim"
+                  title="What was bid at the start of this round"
+                >
+                  Bid: {game.roundBidValue}
+                </span>
+              )}
               <p className="text-sm text-cream-dim">
                 {isBidding
                   ? isMyBid
@@ -528,8 +578,22 @@ export default function GameTable({
                   disabled={!captureIsPossible || submitting}
                   onClick={() => {
                     setPhase("capturing");
-                    setSelectedLooseCards([]);
-                    setSelectedHouseIds([]);
+                    // Pre-fill with the mandatory maximal capture (every
+                    // matching house plus a maximal, non-overlapping set of
+                    // loose-card groups) so the common case — duplicate
+                    // values, disjoint sums — needs no manual re-selection.
+                    const value = cardValue(selectedCard);
+                    setSelectedHouseIds(
+                      game.floor
+                        .filter(
+                          (item): item is Extract<FloorItem, { type: "house" }> =>
+                            item.type === "house" && item.house.value === value,
+                        )
+                        .map((item) => item.house.id),
+                    );
+                    setSelectedLooseCards(
+                      findMaximalLooseCapture(game.floor, value),
+                    );
                   }}
                   className="rounded-lg bg-marigold px-4 py-2 text-sm font-medium text-card-ink disabled:opacity-30"
                 >
@@ -549,12 +613,18 @@ export default function GameTable({
                 </button>
                 <button
                   type="button"
-                  disabled={captureIsPossible || submitting}
+                  disabled={
+                    captureIsPossible ||
+                    (isForcedOpeningMove && !isBidValueCard) ||
+                    submitting
+                  }
                   onClick={submitDrop}
                   title={
                     captureIsPossible
                       ? "A capture is available, so you must take it"
-                      : undefined
+                      : isForcedOpeningMove && !isBidValueCard
+                        ? `Your opening move can only capture or drop a card worth ${game.pendingBidValue} — build with this card instead`
+                        : undefined
                   }
                   className="rounded-lg bg-felt-2 px-4 py-2 text-sm font-medium text-cream disabled:opacity-30"
                 >
@@ -573,8 +643,9 @@ export default function GameTable({
             {!isBidding && phase === "capturing" && (
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <p className="text-sm text-cream-dim">
-                  Select houses and/or loose cards summing to{" "}
-                  {selectedCard ? cardValue(selectedCard) : ""}
+                  Everything matching {selectedCard ? cardValue(selectedCard) : ""}{" "}
+                  is pre-selected — adjust only if there&apos;s a choice between
+                  overlapping groups
                 </p>
                 <button
                   type="button"
@@ -601,7 +672,11 @@ export default function GameTable({
                     ? isBreakAttempt
                       ? `Break the ${buildTargetHouse.value}-house into a ${buildDeclaredValue}-house`
                       : `Cement the ${buildTargetHouse.value}-house (${buildAddedValue}/${buildTargetHouse.value})`
-                    : `New house total: ${buildAddedValue}`}
+                    : newHouseDeclaredValue !== null
+                      ? newHouseDeclaredValue < buildAddedValue
+                        ? `New ${newHouseDeclaredValue}-house, cemented (multiple copies combined)`
+                        : `New house worth ${newHouseDeclaredValue}`
+                      : `New house total: ${buildAddedValue} (must split into groups worth 9-13)`}
                 </p>
                 <button
                   type="button"
@@ -625,9 +700,11 @@ export default function GameTable({
               <p className="text-sm text-cream-dim">
                 {isMyTurn
                   ? isForcedOpeningMove
-                    ? `Play a card worth ${game.pendingBidValue}`
+                    ? `Play a card worth ${game.pendingBidValue}, or any card to build a house worth ${game.pendingBidValue}`
                     : "Select a card to play"
-                  : "Waiting for your turn…"}
+                  : game.pendingBidValue !== null
+                    ? `Waiting for ${currentTurnName}'s opening move (bid: ${game.pendingBidValue})…`
+                    : "Waiting for your turn…"}
               </p>
             )}
           </div>
@@ -652,11 +729,6 @@ export default function GameTable({
             selectedCard={selectedCard}
             interactive={isMyTurn && !submitting}
             onSelect={handleSelectCard}
-            isCardSelectable={
-              isForcedOpeningMove
-                ? (card) => cardValue(card) === game.pendingBidValue
-                : undefined
-            }
           />
 
           {game.status === "round-over" && (

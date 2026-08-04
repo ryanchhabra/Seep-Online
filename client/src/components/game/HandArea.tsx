@@ -9,8 +9,6 @@ interface HandAreaProps {
   selectedCard: Card | null;
   interactive: boolean;
   onSelect: (card: Card) => void;
-  /** Per-card override, e.g. constraining a forced opening move to one value. Defaults to all cards selectable. */
-  isCardSelectable?: (card: Card) => boolean;
 }
 
 function cardKey(card: Card): string {
@@ -22,7 +20,6 @@ export default function HandArea({
   selectedCard,
   interactive,
   onSelect,
-  isCardSelectable,
 }: HandAreaProps) {
   return (
     <div className="flex min-h-[7.5rem] flex-wrap items-end justify-center gap-2 px-4 py-4">
@@ -31,8 +28,6 @@ export default function HandArea({
           const isSelected =
             selectedCard?.rank === card.rank &&
             selectedCard?.suit === card.suit;
-          const selectable = isCardSelectable ? isCardSelectable(card) : true;
-          const cardInteractive = interactive && selectable;
           return (
             <motion.div
               key={cardKey(card)}
@@ -47,8 +42,8 @@ export default function HandArea({
                 card={card}
                 size="lg"
                 selected={isSelected}
-                dimmed={!cardInteractive}
-                interactive={cardInteractive}
+                dimmed={!interactive}
+                interactive={interactive}
                 onClick={() => onSelect(card)}
               />
             </motion.div>

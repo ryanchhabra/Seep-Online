@@ -160,6 +160,75 @@ describe("capture", () => {
     expect(result).toHaveProperty("error");
   });
 
+  it("rejects picking up only one of two loose cards sharing the played value", () => {
+    const state = twoPlayerState(
+      [card("8", "hearts")],
+      [
+        { type: "card", card: card("8", "clubs") },
+        { type: "card", card: card("8", "spades") },
+      ],
+    );
+
+    const result = applyAction(state, "p0", {
+      type: "capture",
+      card: card("8", "hearts"),
+      houseIds: [],
+      looseCards: [card("8", "clubs")],
+    });
+
+    expect(result).toHaveProperty("error");
+  });
+
+  it("captures every loose card sharing the played value in one move", () => {
+    const state = twoPlayerState(
+      [card("8", "hearts")],
+      [
+        { type: "card", card: card("8", "clubs") },
+        { type: "card", card: card("8", "spades") },
+      ],
+    );
+
+    const result = applyAction(state, "p0", {
+      type: "capture",
+      card: card("8", "hearts"),
+      houseIds: [],
+      looseCards: [card("8", "clubs"), card("8", "spades")],
+    });
+
+    if ("error" in result) throw new Error(result.error);
+    expect(result.floor).toHaveLength(0);
+    expect(result.seats[0].capturedCards).toEqual([
+      card("8", "hearts"),
+      card("8", "clubs"),
+      card("8", "spades"),
+    ]);
+  });
+
+  it("rejects capturing a house while leaving a same-value loose card behind", () => {
+    const state = twoPlayerState(
+      [card("9", "hearts")],
+      [
+        {
+          type: "house",
+          house: house({
+            value: 9,
+            cards: [card("4", "clubs"), card("5", "spades")],
+          }),
+        },
+        { type: "card", card: card("9", "diamonds") },
+      ],
+    );
+
+    const result = applyAction(state, "p0", {
+      type: "capture",
+      card: card("9", "hearts"),
+      houseIds: ["house-1"],
+      looseCards: [],
+    });
+
+    expect(result).toHaveProperty("error");
+  });
+
   it("rejects targeting the same loose floor card twice", () => {
     const state = twoPlayerState(
       [card("7", "hearts")],

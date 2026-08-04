@@ -176,6 +176,7 @@ function baseStateFields(infoSet: InfoSet) {
     floor: infoSet.view.floor,
     pendingFloorCards: [] as Card[],
     pendingBidValue: infoSet.view.pendingBidValue,
+    roundBidValue: infoSet.view.roundBidValue,
     turn: infoSet.view.turn,
     dealerSeat: infoSet.view.dealerSeat,
     lastCapturerSeat: infoSet.view.lastCapturerSeat,

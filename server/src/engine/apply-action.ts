@@ -49,13 +49,23 @@ export function applyAction(
   }
 
   const isForcedOpeningMove = state.pendingBidValue !== null;
-  if (
-    isForcedOpeningMove &&
-    cardValue(action.card) !== state.pendingBidValue
-  ) {
-    return {
-      error: `Your opening move must play a card worth ${state.pendingBidValue}`,
-    };
+  if (isForcedOpeningMove) {
+    // The bid only pins down the resulting house's value for a build — the
+    // played card itself just needs to combine with floor cards to reach
+    // it (e.g. bidding 11 lets you play a 6 onto a floor 5, same as any
+    // other house build), matching the "create a house of the bid value"
+    // rule as distinct from "play a card of the bid value" (capture/drop).
+    if (action.type === "build") {
+      if (action.declaredValue !== state.pendingBidValue) {
+        return {
+          error: `Your opening move must build a house worth ${state.pendingBidValue}`,
+        };
+      }
+    } else if (cardValue(action.card) !== state.pendingBidValue) {
+      return {
+        error: `Your opening move must play a card worth ${state.pendingBidValue}`,
+      };
+    }
   }
 
   let result: GameState | { error: string };

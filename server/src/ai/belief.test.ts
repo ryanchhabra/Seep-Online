@@ -303,6 +303,7 @@ describe("buildInfoSet + sampleDeterminization", () => {
       ],
       deckCount: 0,
       pendingBidValue: null,
+      roundBidValue: null,
       turn: 0,
       dealerSeat: 3,
       lastCapturerSeat: 0,

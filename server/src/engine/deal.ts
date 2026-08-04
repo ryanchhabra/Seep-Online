@@ -90,6 +90,7 @@ export function dealNewRound(state: GameState): GameState {
     floor: [],
     pendingFloorCards: floorCards,
     pendingBidValue: null,
+    roundBidValue: null,
     deck: restOfDeck,
     turn: bidderSeat,
     dealerSeat,

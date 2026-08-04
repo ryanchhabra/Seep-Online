@@ -68,6 +68,28 @@ export function findSummingSubset(
 }
 
 /**
+ * Repeatedly finds and removes disjoint subsets of `cards` summing to
+ * `target`, until none remain — returned as index arrays into the original
+ * `cards` array. Used to fold *every* stray loose card or set of the same
+ * value into a house being established or cemented (see build.ts), not
+ * just the first one `findSummingSubset` happens to find: real Seep
+ * automatically absorbs all of them at once (e.g. establishing a
+ * queen-house folds in both a loose queen AND an unrelated loose 8+4, in
+ * the same move).
+ */
+export function findAllSummingSubsets(cards: Card[], target: number): number[][] {
+  const excluded = new Set<number>();
+  const groups: number[][] = [];
+  for (;;) {
+    const found = findSummingSubset(cards, target, excluded);
+    if (!found) break;
+    found.forEach((i) => excluded.add(i));
+    groups.push(found);
+  }
+  return groups;
+}
+
+/**
  * Can `cards` be split into disjoint non-empty subsets that each sum to
  * exactly `target`, with nothing left over? Used to validate a player's
  * chosen capture selection: e.g. floor cards 2,3,5,6 with a played jack

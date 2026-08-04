@@ -16,6 +16,7 @@ export function toLobbyState(room: Room): LobbyState {
       displayName: seat.displayName,
       connected: seat.connected,
       isHost: seat.seat === room.hostSeat,
+      isBot: seat.isBot,
     })),
   };
 }
@@ -42,6 +43,7 @@ export function toClientGameState(
     floor: state.floor,
     deckCount: state.deck.length,
     pendingBidValue: state.pendingBidValue,
+    roundBidValue: state.roundBidValue,
     turn: state.turn,
     dealerSeat: state.dealerSeat,
     lastCapturerSeat: state.lastCapturerSeat,

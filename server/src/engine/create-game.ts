@@ -37,6 +37,7 @@ export function createGame(
     deck: [],
     pendingFloorCards: [],
     pendingBidValue: null,
+    roundBidValue: null,
     turn: 0,
     // dealNewRound always deals to (dealerSeat + 1) % playerCount first, so
     // starting the "dealer" one seat before 0 makes seat 0 lead the first round.
