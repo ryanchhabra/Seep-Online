@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { GameState, PlayAction } from "@seep/shared";
+import type { BotDifficulty, GameState, PlayAction } from "@seep/shared";
 import {
   applyAction,
   createGame,
@@ -12,6 +12,13 @@ import type { Room, RoomSeat } from "./types";
 const MAX_DISPLAY_NAME_LENGTH = 30;
 const DEFAULT_EMPTY_ROOM_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_SWEEP_INTERVAL_MS = 60 * 1000;
+
+const BOT_LABEL: Record<BotDifficulty, string> = {
+  easy: "Bot (Easy)",
+  medium: "Bot (Medium)",
+  hard: "Bot (Hard)",
+  impossible: "Bot (Impossible)",
+};
 
 export interface RoomManagerOptions {
   /** How long a room may sit with zero connected sockets before it's garbage collected. */
@@ -79,6 +86,8 @@ export class RoomManager {
       displayName: null,
       reconnectToken: null,
       connected: false,
+      isBot: false,
+      botDifficulty: null,
     }));
 
     // hostSocketId isn't stored anywhere: by convention seat 0 is the host
@@ -232,6 +241,47 @@ export class RoomManager {
     return { room, seat: location.seat };
   }
 
+  /** Host-only: fills an open seat with an AI opponent. Lobby phase only — same shape as a human joining, minus a socket. */
+  addBot(
+    roomCode: string,
+    hostSocketId: string,
+    seat: number,
+    difficulty: BotDifficulty,
+  ): { room: Room } | { error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { error: "Room not found" };
+    }
+    if (room.phase !== "lobby") {
+      return { error: "This room's game has already started" };
+    }
+
+    const host = room.seats[room.hostSeat];
+    if (host.socketId !== hostSocketId) {
+      return { error: "Only the host can add a bot" };
+    }
+
+    const targetSeat = room.seats[seat];
+    if (!targetSeat) {
+      return { error: "No such seat" };
+    }
+    if (targetSeat.displayName !== null) {
+      return { error: "That seat is already taken" };
+    }
+
+    targetSeat.displayName = BOT_LABEL[difficulty];
+    targetSeat.reconnectToken = randomUUID();
+    targetSeat.isBot = true;
+    targetSeat.botDifficulty = difficulty;
+    // A bot has no socket to disconnect, so it's "connected" for as long as
+    // it occupies the seat — updateEmptySince excludes bots from the
+    // all-disconnected check, so this alone can't keep an otherwise-empty
+    // room alive forever.
+    targetSeat.connected = true;
+
+    return { room };
+  }
+
   startGame(
     roomCode: string,
     socketId: string,
@@ -282,6 +332,39 @@ export class RoomManager {
     }
 
     const result = applyAction(room.game, seat.reconnectToken!, action);
+    if ("error" in result) {
+      return { error: result.error };
+    }
+
+    room.game = result;
+    return { room };
+  }
+
+  /**
+   * Same as `applyGameAction`, but for a bot seat — which has no socket to
+   * look up by. Callers (see socket-handlers.ts's bot-turn driver) are
+   * expected to have already confirmed `room.game.turn` is this seat and
+   * that it `isBot` before calling.
+   */
+  applyBotAction(
+    roomCode: string,
+    seat: number,
+    action: PlayAction,
+  ): { room: Room } | { error: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { error: "Room not found" };
+    }
+    if (room.phase !== "playing" || !room.game) {
+      return { error: "Game has not started" };
+    }
+
+    const seatState = room.seats[seat];
+    if (!seatState || !seatState.isBot) {
+      return { error: "That seat is not a bot" };
+    }
+
+    const result = applyAction(room.game, seatState.reconnectToken!, action);
     if ("error" in result) {
       return { error: result.error };
     }
@@ -370,7 +453,9 @@ export class RoomManager {
   }
 
   private updateEmptySince(room: Room): void {
-    const anyConnected = room.seats.some((s) => s.connected);
+    // Bots are always "connected" (see addBot) but never keep a room
+    // alive by themselves — only a real socket counts.
+    const anyConnected = room.seats.some((s) => s.connected && !s.isBot);
     room.emptySince = anyConnected ? null : this.now();
   }
 }

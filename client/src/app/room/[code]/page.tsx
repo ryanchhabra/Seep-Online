@@ -194,6 +194,8 @@ export default function RoomPage() {
             <>
               <RoomCodeShare roomCode={roomCode} />
               <LobbyView
+                socket={socket}
+                roomCode={roomCode}
                 lobby={lobby}
                 mySeat={mySeat}
                 onStart={handleStart}

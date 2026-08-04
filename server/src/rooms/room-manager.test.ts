@@ -195,6 +195,126 @@ describe("leaveRoom", () => {
   });
 });
 
+describe("addBot", () => {
+  it("fills an open seat with a bot, letting the host start once the room is full", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+
+    const result = manager.addBot(roomCode, "host-socket", 1, "hard");
+    if ("error" in result) throw new Error(result.error);
+    const botSeat = result.room.seats[1];
+    expect(botSeat.isBot).toBe(true);
+    expect(botSeat.botDifficulty).toBe("hard");
+    expect(botSeat.displayName).toBe("Bot (Hard)");
+    expect(botSeat.connected).toBe(true);
+    expect(botSeat.socketId).toBeNull();
+
+    const started = manager.startGame(roomCode, "host-socket");
+    if ("error" in started) throw new Error(started.error);
+    expect(started.room.phase).toBe("playing");
+  });
+
+  it("rejects adding a bot from a non-host socket", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+
+    expect(manager.addBot(roomCode, "socket-b", 1, "hard")).toEqual({
+      error: "Only the host can add a bot",
+    });
+  });
+
+  it("rejects adding a bot to a seat that's already taken", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+
+    expect(manager.addBot(roomCode, "host-socket", 1, "hard")).toEqual({
+      error: "That seat is already taken",
+    });
+  });
+
+  it("rejects adding a bot once the game has started", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.addBot(roomCode, "host-socket", 1, "easy");
+    manager.startGame(roomCode, "host-socket");
+
+    expect(manager.addBot(roomCode, "host-socket", 1, "hard")).toEqual({
+      error: "This room's game has already started",
+    });
+  });
+
+  it("doesn't keep an otherwise-empty room alive by itself (GC excludes bots)", () => {
+    let now = 0;
+    const manager = newManager({ emptyRoomTimeoutMs: 1000, now: () => now });
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.addBot(roomCode, "host-socket", 1, "easy");
+    manager.leaveRoom("host-socket");
+
+    now += 1100;
+    manager.sweepEmptyRooms();
+    expect(manager.getRoom(roomCode)).toBeUndefined();
+  });
+});
+
+describe("applyBotAction", () => {
+  it("applies a legal action for a bot seat directly, without a socket", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.addBot(roomCode, "host-socket", 1, "hard");
+    const started = manager.startGame(roomCode, "host-socket");
+    if ("error" in started) throw new Error(started.error);
+
+    const bidderSeat = started.room.game!.turn;
+    if (bidderSeat !== 1) return; // only exercise the bot-turn path
+    const bidCard = started.room.game!.seats[1].hand.find(
+      (c) => CAPTURE_VALUE[c.rank] >= 9,
+    )!;
+    const bidValue = CAPTURE_VALUE[bidCard.rank];
+
+    const result = manager.applyBotAction(roomCode, 1, {
+      type: "bid",
+      value: bidValue,
+    });
+    if ("error" in result) throw new Error(result.error);
+    expect(result.room.game?.pendingBidValue).toBe(bidValue);
+  });
+
+  it("rejects targeting a seat that isn't a bot", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.joinRoom(roomCode, "socket-b", "Bob");
+    manager.startGame(roomCode, "host-socket");
+
+    const result = manager.applyBotAction(roomCode, 0, {
+      type: "drop",
+      card: { rank: "2", suit: "clubs" },
+    });
+    expect(result).toEqual({ error: "That seat is not a bot" });
+  });
+
+  it("rejects acting before the game has started", () => {
+    const manager = newManager();
+    const { roomCode } = manager.createRoom("host-socket", 2);
+    manager.joinRoom(roomCode, "host-socket", "Alice");
+    manager.addBot(roomCode, "host-socket", 1, "easy");
+
+    const result = manager.applyBotAction(roomCode, 1, {
+      type: "drop",
+      card: { rank: "2", suit: "clubs" },
+    });
+    expect(result).toEqual({ error: "Game has not started" });
+  });
+});
+
 describe("startGame", () => {
   it("deals a round once every seat is filled and the host starts it", () => {
     const manager = newManager();

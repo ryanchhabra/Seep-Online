@@ -10,6 +10,7 @@ interface OpponentSeatProps {
   capturedCount: number;
   isTurn: boolean;
   connected: boolean;
+  isBot: boolean;
   accentClass: string;
 }
 
@@ -20,6 +21,7 @@ export default function OpponentSeat({
   capturedCount,
   isTurn,
   connected,
+  isBot,
   accentClass,
 }: OpponentSeatProps) {
   return (
@@ -32,7 +34,10 @@ export default function OpponentSeat({
           className={`h-2 w-2 rounded-full ${connected ? "bg-teal" : "animate-pulse bg-marigold"}`}
           title={connected ? "Connected" : "Reconnecting…"}
         />
-        <span className="text-sm font-medium text-cream">{name}</span>
+        <span className="text-sm font-medium text-cream">
+          {isBot && "🤖 "}
+          {name}
+        </span>
       </div>
       <div
         data-seat-fan={seat}

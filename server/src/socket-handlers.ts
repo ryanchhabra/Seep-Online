@@ -2,12 +2,14 @@ import type { Server, Socket } from "socket.io";
 import type {
   ClientToServerEvents,
   InterServerEvents,
+  PlayAction,
   ServerToClientEvents,
   SocketData,
 } from "@seep/shared";
 import { RoomManager } from "./rooms/room-manager";
 import { toClientGameState, toLobbyState } from "./rooms/redact";
 import type { Room } from "./rooms/types";
+import { chooseAction } from "./ai";
 
 const MAX_CHAT_MESSAGE_LENGTH = 500;
 
@@ -75,6 +77,21 @@ export function registerRoomHandlers(
       });
     });
 
+    socket.on("room:add-bot", (payload, ack) => {
+      const result = roomManager.addBot(
+        payload.roomCode,
+        socket.id,
+        payload.seat,
+        payload.difficulty,
+      );
+      if ("error" in result) {
+        ack?.({ error: result.error });
+        return;
+      }
+      broadcastRoomState(io, result.room);
+      ack?.({ ok: true });
+    });
+
     socket.on("room:start", (payload, ack) => {
       const result = roomManager.startGame(payload.roomCode, socket.id);
       if ("error" in result) {
@@ -84,6 +101,7 @@ export function registerRoomHandlers(
       broadcastRoomState(io, result.room);
       broadcastGameState(io, result.room);
       ack?.({ ok: true });
+      void driveBotTurns(io, roomManager, payload.roomCode);
     });
 
     socket.on("game:action", (payload, ack) => {
@@ -109,6 +127,7 @@ export function registerRoomHandlers(
       }
       broadcastGameState(io, result.room);
       ack?.({ ok: true });
+      void driveBotTurns(io, roomManager, payload.roomCode);
     });
 
     socket.on("room:continue", (payload, ack) => {
@@ -119,6 +138,7 @@ export function registerRoomHandlers(
       }
       broadcastGameState(io, result.room);
       ack?.({ ok: true });
+      void driveBotTurns(io, roomManager, payload.roomCode);
     });
 
     socket.on("room:leave", (payload, ack) => {
@@ -171,6 +191,60 @@ export function registerRoomHandlers(
 
 function broadcastRoomState(io: AppServer, room: Room): void {
   io.to(room.roomCode).emit("room:state", toLobbyState(room));
+}
+
+/**
+ * Plays every consecutive bot turn forward — a bid, the forced opening
+ * move right after it, or an ordinary turn — stopping as soon as it's a
+ * human's turn or the round pauses (round-over/game-over, waiting on the
+ * host to continue). Fire-and-forget from each handler above rather than
+ * awaited: a search-backed tier can take up to ~2.5s (see TIER_CONFIG),
+ * and that shouldn't hold up the ack for the human move that triggered it.
+ * `search`'s own time-slicing (yielding via setImmediate) is what keeps
+ * this from blocking other rooms' socket traffic while it runs.
+ */
+async function driveBotTurns(
+  io: AppServer,
+  roomManager: RoomManager,
+  roomCode: string,
+): Promise<void> {
+  for (;;) {
+    const room = roomManager.getRoom(roomCode);
+    if (!room || !room.game) return;
+    if (room.game.status !== "playing" && room.game.status !== "bidding") {
+      return;
+    }
+
+    const turnSeat = room.game.turn;
+    const seatState = room.seats[turnSeat];
+    if (!seatState?.isBot || !seatState.botDifficulty) return;
+
+    const view = toClientGameState(room.game, turnSeat);
+    let action: PlayAction;
+    try {
+      action = await chooseAction(view, turnSeat, seatState.botDifficulty);
+    } catch (err) {
+      console.error(`[server] bot decision failed in room ${roomCode}:`, err);
+      return;
+    }
+
+    const result = roomManager.applyBotAction(roomCode, turnSeat, action);
+    if ("error" in result) {
+      console.error(
+        `[server] bot action rejected in room ${roomCode}: ${result.error}`,
+      );
+      return;
+    }
+
+    if (action.type !== "bid") {
+      io.to(roomCode).emit("game:move", {
+        seat: turnSeat,
+        card: action.card,
+        type: action.type,
+      });
+    }
+    broadcastGameState(io, result.room);
+  }
 }
 
 /** game:state differs per recipient (each sees only their own hand), so it's always sent socket-by-socket rather than broadcast to the room. */

@@ -5,7 +5,7 @@
 import type { Card } from "./cards";
 import type { PlayAction } from "./game-types";
 import type { ClientGameState } from "./client-game-state";
-import type { LobbyState } from "./room-types";
+import type { BotDifficulty, LobbyState } from "./room-types";
 
 export interface RoomCreatePayload {
   mode: 2 | 4;
@@ -32,6 +32,14 @@ export interface RoomStartPayload {
   roomCode: string;
 }
 export type RoomStartResponse = { ok: true } | { error: string };
+
+/** Host-only: fills an open seat with an AI opponent, lobby phase only. */
+export interface RoomAddBotPayload {
+  roomCode: string;
+  seat: number;
+  difficulty: BotDifficulty;
+}
+export type RoomAddBotResponse = { ok: true } | { error: string };
 
 export interface GameActionPayload {
   roomCode: string;
@@ -114,6 +122,10 @@ export interface ClientToServerEvents {
   "room:start": (
     payload: RoomStartPayload,
     ack: (response: RoomStartResponse) => void,
+  ) => void;
+  "room:add-bot": (
+    payload: RoomAddBotPayload,
+    ack: (response: RoomAddBotResponse) => void,
   ) => void;
   "game:action": (
     payload: GameActionPayload,
